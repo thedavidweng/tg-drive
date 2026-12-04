@@ -7,6 +7,12 @@ goreleaser = "2.17.0"
 # the frontend build runs Vite on Bun (ADR 0042).
 node = "24.22.1"
 bun = "1.4.2"
+hk = "2.11.0"
+"aqua:jdx/jactionlint" = "2.6.0"
+zizmor = "1.31.1"
+
+[hooks]
+postinstall = "hk install --mise"
 
 [tasks.build]
 run = "make build"
@@ -37,3 +43,44 @@ run = "make gui-bindings"
 [tasks.gui-build]
 description = "Build the frontend and dist/td-gui"
 run = "make gui-build"
+
+[tasks.lint-workflows]
+run = """
+jactionlint --profile default .github/workflows/*.yml
+zizmor --no-online-audits .github/workflows
+"""
+
+[tasks.conventions]
+description = "Enforce single AGENTS.md, 12% non-regressing comment budget (baseline 11.5%), and no user path leaks"
+run = """
+set -eu
+for forbidden in CLAUDE.md GEMINI.md .cursorrules .windsurfrules .clinerules CONTEXT.md; do
+  if [ -e "$forbidden" ]; then
+    echo "forbidden agent-instruction file: $forbidden (use AGENTS.md / GLOSSARY.md)" >&2
+    exit 1
+  fi
+done
+find cmd core internal adapters frontend/src -path '*/node_modules' -prune -o -path '*/bindings' -prune -o -path '*/testdata' -prune -o -type f \\( -name '*.go' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \\) ! -name '*_test.go' ! -name '*.test.*' ! -name '*.spec.*' ! -name '*_gen.go' -print | {
+  total=0
+  comments=0
+  while IFS= read -r f; do
+    nb=$(grep -cv '^[[:space:]]*$' "$f" || true)
+    cm=$(grep -E '^[[:space:]]*(//|/\\*|\\*)' "$f" | grep -cvE '^[[:space:]]*//(go:|nolint)' || true)
+    total=$((total + nb))
+    comments=$((comments + cm))
+  done
+  if [ "$total" -gt 0 ] && [ "$comments" -gt $((total * 12 / 100)) ]; then
+    echo "comment budget exceeded: $comments comment lines > 12% of $total code lines" >&2
+    exit 1
+  fi
+}
+leaks=$(git grep -nE '(^|["'"'"'=[:space:]])(/Users|/home)/[a-zA-Z0-9._-]+/' -- . ':!*_test.go' ':!*.test.*' ':!docs/' 2>/dev/null || true)
+if [ -n "$leaks" ]; then
+  echo "machine-specific user path detected:" >&2
+  echo "$leaks" >&2
+  exit 1
+fi
+"""
+
+[tasks.gate]
+run = ["mise run check", "mise run lint ::: check-gui ::: lint-workflows ::: conventions"]
