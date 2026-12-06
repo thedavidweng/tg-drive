@@ -113,6 +113,19 @@ func run() error {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
+	// Self-update (ADR 0061): the endpoint provider reads the signed
+	// update.json every release publishes. Errors are logged, never fatal —
+	// a broken update feed must not keep the app from starting. .deb
+	// installs are the package manager's, so Linux only updates as an
+	// AppImage.
+	if updatesSupported() {
+		if err := initUpdater(app, version.Version); err != nil {
+			app.Logger.Error("updater init", "error", err)
+		} else {
+			installUpdateMenu(app)
+			checkForUpdatesOnStartup(app)
+		}
+	}
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "td",
 		Width:     960,

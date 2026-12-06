@@ -42,6 +42,11 @@ else
 	codesign --force --sign - "$APP"
 fi
 
+# The updater (ADR 0061) cannot swap a dmg in place; it installs a zip of
+# the signed and notarized .app instead. ditto's --keepParent roots the
+# archive at td-gui.app so the swap unpacks to the same layout.
+ditto -c -k --keepParent "$APP" "$OUT/td-gui_${VERSION}_darwin_universal.zip"
+
 # DMG (hdiutil under the hood; expects <out>/<name>.app).
 "$WAILS3" tool package -nocolour -format dmg -name td-gui \
 	-volume-icon "$WORK/icon.icns" -out "$WORK"
@@ -55,4 +60,6 @@ cd "$OUT"
 # macOS has no sha256sum; shasum ships with the OS.
 shasum -a 256 "td-gui_${VERSION}_darwin_universal.dmg" \
 	>"td-gui_${VERSION}_darwin_universal.dmg.sha256"
+shasum -a 256 "td-gui_${VERSION}_darwin_universal.zip" \
+	>"td-gui_${VERSION}_darwin_universal.zip.sha256"
 ls -l
