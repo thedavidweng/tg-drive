@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"net/http"
 	"os"
 	"runtime"
 
@@ -29,8 +30,13 @@ func updatesSupported() bool {
 }
 
 func initUpdater(app *application.App, version string) error {
+	// The client's timeout covers the whole body read, so the provider's
+	// 30s default would cut large artifact downloads short (the x86-64
+	// AppImage is ~93 MB). No total timeout: cancellation comes from the
+	// context passed to Check/Download.
 	ep, err := endpoint.New(endpoint.Config{
-		URL: updateManifestURL,
+		URL:        updateManifestURL,
+		HTTPClient: &http.Client{},
 	})
 	if err != nil {
 		return err
