@@ -14,6 +14,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/thedavidweng/tg-drive/frontend"
 	"github.com/thedavidweng/tg-drive/internal/gui"
@@ -136,6 +137,9 @@ func run() error {
 		// Files dragged from the OS onto a data-file-drop-target element
 		// surface as the window's WindowFilesDropped event.
 		EnableFileDrop: true,
+		// Windows and Linux only mount the application menu in the window
+		// when asked; without this the Help menu's update item never shows.
+		UseApplicationMenu: true,
 		Mac: application.MacWindow{
 			// The inset hidden title bar: the traffic lights float over
 			// the frontend's header, which is the window's drag region
@@ -155,6 +159,13 @@ func run() error {
 	})
 	// desk exists before any emitter or the index sync can fire.
 	desk = newDesktop(app, win, svc)
+	// Clicking "Restart & Apply" consents to quitting, so the transfers
+	// quit-confirmation must not deflect the updater's quit: a deflected
+	// quit leaves the helper waiting on a process that never exits and the
+	// updater wedged against retrying for the rest of the run.
+	app.Event.On(updater.EventUserRestart, func(*application.CustomEvent) {
+		desk.allowQuit()
+	})
 	svc.SetPromptEmitter(func(p gui.AuthPrompt) {
 		app.Event.Emit(EventAuthPrompt, p)
 	})
