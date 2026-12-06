@@ -5,9 +5,11 @@ package main
 import (
 	"context"
 	_ "embed"
+	"net"
 	"net/http"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
@@ -29,14 +31,41 @@ func updatesSupported() bool {
 	return runtime.GOOS != "linux" || os.Getenv("APPIMAGE") != ""
 }
 
+// readIdleTimeout bounds how long a download connection may go without a
+// single byte before it is dropped. A total timeout cannot work: the
+// artifact is ~93 MB, so any fixed budget either cuts slow connections
+// short or never fires. An idle deadline lets a healthy download of any
+// size run to completion while a stalled connection dies within a minute
+// and the user can retry.
+const readIdleTimeout = time.Minute
+
+type idleDeadlineConn struct {
+	net.Conn
+}
+
+func (c idleDeadlineConn) Read(b []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(readIdleTimeout))
+	return c.Conn.Read(b)
+}
+
+func updateHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 30 * time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return idleDeadlineConn{conn}, nil
+	}
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return &http.Client{Transport: transport}
+}
+
 func initUpdater(app *application.App, version string) error {
-	// The client's timeout covers the whole body read, so the provider's
-	// 30s default would cut large artifact downloads short (the x86-64
-	// AppImage is ~93 MB). No total timeout: cancellation comes from the
-	// context passed to Check/Download.
 	ep, err := endpoint.New(endpoint.Config{
 		URL:        updateManifestURL,
-		HTTPClient: &http.Client{},
+		HTTPClient: updateHTTPClient(),
 	})
 	if err != nil {
 		return err
