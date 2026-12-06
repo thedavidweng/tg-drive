@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/thedavidweng/tg-drive/compare/v1.2.2...v1.3.0) (2026-12-06)
+
+
+### Features
+
+* **updates:** in-app updates for td-gui with the Wails v3 updater ([#281](https://github.com/thedavidweng/tg-drive/issues/281)) ([d25d147](https://github.com/thedavidweng/tg-drive/commit/d25d1474b503b0778bb6bea0b3816b452073433e))
+
 ## [1.2.2](https://github.com/thedavidweng/tg-drive/compare/v1.2.1...v1.2.2) (2026-11-10)
 
 
