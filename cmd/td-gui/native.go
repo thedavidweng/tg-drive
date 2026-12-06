@@ -152,6 +152,13 @@ func (d *desktop) quit() {
 	d.app.Quit()
 }
 
+// allowQuit marks the quit as confirmed without the dialog: the updater's
+// "Restart & Apply" is itself the user's consent to quitting, so the
+// transfers confirmation must not deflect it.
+func (d *desktop) allowQuit() {
+	d.quitting.Store(true)
+}
+
 // shouldQuit is the application option every Wails quit path consults
 // (Cmd+Q, the app menu, app.Quit). An unconfirmed quit deflects into the
 // confirmation flow and cancels this attempt; the flow re-quits with the

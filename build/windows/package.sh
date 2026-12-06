@@ -81,7 +81,17 @@ makensis -NOCD \
 	-DOUTFILE="$NSI_OUTFILE" \
 	"$NSI_SCRIPT"
 
+# The updater (ADR 0061) cannot swap the NSIS installer in place; it
+# installs a zip holding td-gui.exe as its only entry instead. The install
+# is per-user under %LOCALAPPDATA%\Programs\td-gui, so the exe can be
+# swapped without elevation. Compress-Archive is the one zip tool every
+# Windows runner has.
+powershell.exe -NoProfile -Command \
+	"Compress-Archive -Force -Path '$(abspath "$WORK/td-gui.exe")' -DestinationPath '$(abspath "$OUT/td-gui_${VERSION}_windows_x86_64.zip")'"
+
 cd "$OUT"
 sha256sum "td-gui_${VERSION}_windows_x86_64-installer.exe" \
 	>"td-gui_${VERSION}_windows_x86_64-installer.exe.sha256"
+sha256sum "td-gui_${VERSION}_windows_x86_64.zip" \
+	>"td-gui_${VERSION}_windows_x86_64.zip.sha256"
 ls -l

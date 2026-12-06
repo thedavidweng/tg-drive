@@ -29,6 +29,10 @@ macOS releases require these repository secrets:
 - `APPLE_CERTIFICATE_PASSWORD`: password for the P12.
 - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `APPLE_API_KEY_BASE64`: App Store Connect API credentials for notarization.
 
+In-app updates (ADR 0061) require one more repository secret:
+
+- `WAILS_UPDATER_PRIVATE_KEY`: Ed25519 private key (the PEM written by `wails3 updater genkey`) that signs `update.json`. The matching public key is committed at `cmd/td-gui/updater.pub` and embedded in the binary; keep the private key backed up in a password manager, because losing it means shipped copies can never verify an update again.
+
 Both macOS jobs import the P12 into a temporary keychain with a 90-minute
 unlock period. They remove the keychain and API key on success or failure.
 No Apple ID login is used. The required signing identity is
@@ -74,6 +78,11 @@ needed for private repos.
     and upload the packages to the same release. Linux runs the same final
     AppImage smoke acceptance before upload. All three `need` the `release`
     job so the GitHub Release exists before they upload.
+  - `gui-update-manifest` (ubuntu-latest): downloads the four swappable
+    payloads (the macOS and Windows zips, both AppImages), signs them into
+    `update.json` with `wails3 updater manifest`, verifies the manifest, and
+    uploads it to the same release. The in-app updater reads it from
+    `releases/latest/download/update.json`.
 - `.github/workflows/ui-preview.yml` records screenshots and a video of
   the real GUI on UI pull requests (see "UI preview" below).
 
@@ -95,8 +104,11 @@ runtime.
 7. The `gui-linux`, `gui-darwin`, and `gui-windows` jobs build td-gui
    natively per OS and upload the dmg, NSIS installer, AppImage, and deb
    (plus `.sha256` sidecars and Linux `.AppImage.zsync` sidecars) to the same
-   release.
-8. The tap repository's Update casks workflow opens a pull request for
+   release. macOS and Windows additionally upload the update payload zips
+   (`td-gui_<v>_darwin_universal.zip`, `td-gui_<v>_windows_x86_64.zip`).
+8. The `gui-update-manifest` job signs those payloads and the AppImages
+   into `update.json` and uploads it to the release.
+9. The tap repository's Update casks workflow opens a pull request for
    the new release (every three hours or manually after a release).
 
 ## Desktop GUI

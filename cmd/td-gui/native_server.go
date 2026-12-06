@@ -18,6 +18,8 @@ func newDesktop(*application.App, *application.WebviewWindow, *gui.Services) *de
 	return &desktop{}
 }
 
+func (*desktop) allowQuit() {}
+
 func (*desktop) observeTransfer(string, any) {}
 
 func (*desktop) shouldQuit() bool { return true }

@@ -251,3 +251,47 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag_name || github.ref_name }}
         run: gh release upload "$TAG" dist/gui/* --clobber
+
+  # The in-app updater (ADR 0061) reads a signed update.json from the
+  # latest release. It can only swap the zip and AppImage payloads, never
+  # the dmg or the NSIS installer, so the manifest is built from exactly
+  # those four assets and nothing else: the tool infers platform and arch
+  # from the file names, and a stray dmg would be installed in place of
+  # the .app.
+  gui-update-manifest:
+    needs: [gui-linux, gui-darwin, gui-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag_name || github.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Sign and upload update.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag_name || github.ref_name }}
+          WAILS_UPDATER_PRIVATE_KEY: ${{ secrets.WAILS_UPDATER_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          mkdir payloads
+          gh release download "$TAG" -D payloads \
+            -p "td-gui_${V}_darwin_universal.zip" \
+            -p "td-gui_${V}_windows_x86_64.zip" \
+            -p "td-gui_${V}_linux_x86_64.AppImage" \
+            -p "td-gui_${V}_linux_aarch64.AppImage"
+          umask 077; printf '%s' "$WAILS_UPDATER_PRIVATE_KEY" > "$RUNNER_TEMP/updater.key"
+          W="go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0"
+          $W updater manifest -version "$V" -key "$RUNNER_TEMP/updater.key" \
+            -url-prefix "https://github.com/thedavidweng/tg-drive/releases/download/$TAG/" \
+            -output update.json payloads
+          $W updater verify -manifest update.json -publickey cmd/td-gui/updater.pub -dir payloads
+          rm "$RUNNER_TEMP/updater.key"
+          gh release upload "$TAG" update.json --clobber
