@@ -101,27 +101,11 @@ type ActivePath struct {
 }
 
 // CheckUploadConflict rejects file/dir collisions for a destination file path.
-// Uploading beneath an existing directory is allowed; conflicts are:
-// destination already exists, an ancestor of the destination is a file, or the
-// destination sits at a directory position (has active descendants).
+// It is the compatibility form of PathIndex.CheckConflict for callers that
+// still carry an []ActivePath; anything checking more than one destination
+// should build a PathIndex once instead.
 func CheckUploadConflict(dest string, active []ActivePath) error {
-	dest = strings.TrimSuffix(dest, "/")
-	for _, a := range active {
-		p := strings.TrimSuffix(a.Canonical, "/")
-		if p == dest {
-			if a.IsDir {
-				return apperr.New(apperr.ErrPathIsDirectory, "destination is a directory: "+dest)
-			}
-			return apperr.New(apperr.ErrPathExists, "file exists at destination: "+dest)
-		}
-		if !a.IsDir && strings.HasPrefix(dest+"/", p+"/") {
-			return apperr.New(apperr.ErrPathAncestorIsFile, "ancestor path is a file: "+p)
-		}
-		if strings.HasPrefix(p+"/", dest+"/") {
-			return apperr.New(apperr.ErrPathIsDirectory, "destination has active descendants: "+dest)
-		}
-	}
-	return nil
+	return NewPathIndex(active).CheckConflict(dest, false)
 }
 
 // MoveDestination resolves mv destination semantics.

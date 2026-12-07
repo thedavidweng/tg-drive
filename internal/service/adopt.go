@@ -142,18 +142,13 @@ func (a *App) Adopt(ctx context.Context, opts AdoptOptions) (*AdoptResult, error
 
 	out := &AdoptResult{DryRun: opts.DryRun, Items: []AdoptPlanItem{}}
 	obs := opts.Observer.changes(opts.DryRun)
-	used := map[string]bool{}
-	for _, ap := range active {
-		if !ap.IsDir {
-			used[ap.Canonical] = true
-		}
-	}
+	idx := fsmodel.NewPathIndex(active)
 
 	for _, msg := range msgs {
 		if err := cancelled(ctx); err != nil {
 			return out, err
 		}
-		item, skip := classifyAdopt(msg, opts.Dest, into, used)
+		item, skip := classifyAdopt(msg, opts.Dest, into)
 		if skip {
 			out.Skipped++
 			out.record(obs, item, nil)
@@ -166,34 +161,19 @@ func (a *App) Adopt(ctx context.Context, opts AdoptOptions) (*AdoptResult, error
 			out.record(obs, item, nil)
 			continue
 		}
-		if used[item.Path] {
-			base := fsmodel.BaseName(item.Path)
-			prefix := fsmodel.ParentPath(item.Path)
-			if prefix != "/" {
-				prefix += "/"
-			}
-			renamed := false
-			for i := 1; i < 1000; i++ {
-				candidate, err := fsmodel.NormalizeCanonicalPath(prefix + fsmodel.ConflictRenameCandidate(base, i))
-				if err != nil {
-					continue
-				}
-				if !used[candidate] {
-					item.Path = candidate
-					item.Reason = "auto-renamed to avoid collision"
-					renamed = true
-					break
-				}
-			}
-			if !renamed {
+		if idx.HasFile(item.Path) {
+			candidate, err := idx.NextFreeName(item.Path, nil)
+			if err != nil {
 				item.Action = "skip"
 				item.Reason = "path collision"
 				out.Skipped++
 				out.record(obs, item, nil)
 				continue
 			}
+			item.Path = candidate
+			item.Reason = "auto-renamed to avoid collision"
 		}
-		if err := fsmodel.CheckUploadConflict(item.Path, active); err != nil {
+		if err := idx.CheckConflict(item.Path, false); err != nil {
 			item.Action = "skip"
 			item.Reason = err.Error()
 			out.Skipped++
@@ -204,8 +184,7 @@ func (a *App) Adopt(ctx context.Context, opts AdoptOptions) (*AdoptResult, error
 		if opts.DryRun {
 			out.Adopted++
 			out.record(obs, item, nil)
-			used[item.Path] = true
-			active = append(active, fsmodel.ActivePath{Canonical: item.Path, IsDir: false})
+			idx.AddFile(item.Path)
 			continue
 		}
 		if err := a.adoptOne(ctx, ch, msg, item.Path, opts); err != nil {
@@ -220,8 +199,7 @@ func (a *App) Adopt(ctx context.Context, opts AdoptOptions) (*AdoptResult, error
 		}
 		out.Adopted++
 		out.record(obs, item, nil)
-		used[item.Path] = true
-		active = append(active, fsmodel.ActivePath{Canonical: item.Path, IsDir: false})
+		idx.AddFile(item.Path)
 		indexed[msg.ID] = true
 	}
 	if opts.DryRun {
@@ -252,7 +230,7 @@ func (a *App) indexedMessageIDs(ctx context.Context, channelID int64) (map[int]b
 	return out, nil
 }
 
-func classifyAdopt(msg telegram.Message, dest, into string, used map[string]bool) (AdoptPlanItem, bool) {
+func classifyAdopt(msg telegram.Message, dest, into string) (AdoptPlanItem, bool) {
 	item := AdoptPlanItem{
 		MessageID: msg.ID,
 		Kind:      adoptKind(msg),
@@ -290,7 +268,6 @@ func classifyAdopt(msg telegram.Message, dest, into string, used map[string]bool
 		return item, false
 	}
 	item.Path = proposeAdoptPath(msg, into)
-	_ = used
 	return item, false
 }
 

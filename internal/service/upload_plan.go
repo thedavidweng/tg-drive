@@ -38,7 +38,7 @@ func (a *App) destOccupancy(ctx context.Context, channelRowID int64, dest string
 // occupant (--replace resolves its supersede target separately); the album
 // path rejects replace before planning. remedies names the caller's valid
 // remedies in the already-exists error.
-func applyUploadPolicy(dest string, policy ConflictPolicy, activeExists, allowReplace bool, active []fsmodel.ActivePath, remedies string) (string, bool, error) {
+func applyUploadPolicy(dest string, policy ConflictPolicy, activeExists, allowReplace bool, idx *fsmodel.PathIndex, remedies string) (string, bool, error) {
 	if !activeExists || (allowReplace && policy == ConflictReplace) {
 		return dest, true, nil
 	}
@@ -46,52 +46,15 @@ func applyUploadPolicy(dest string, policy ConflictPolicy, activeExists, allowRe
 	case ConflictSkip:
 		return "", false, nil
 	case ConflictRename:
-		base := fsmodel.BaseName(dest)
-		prefix := fsmodel.ParentPath(dest)
-		if prefix != "/" {
-			prefix += "/"
+		candidate, err := idx.NextFreeName(dest, nil)
+		if err != nil {
+			return "", false, err
 		}
-		for i := 1; i <= 1000; i++ {
-			candidate, err := fsmodel.NormalizeCanonicalPath(prefix + fsmodel.ConflictRenameCandidate(base, i))
-			if err != nil {
-				return "", false, err
-			}
-			taken := false
-			for _, ap := range active {
-				if ap.Canonical == candidate {
-					taken = true
-					break
-				}
-			}
-			if !taken {
-				return candidate, true, nil
-			}
-		}
-		return "", false, apperr.New(apperr.ErrPathExists,
-			fmt.Sprintf("no free auto-rename candidate for %q", dest))
+		return candidate, true, nil
 	default:
 		return "", false, apperr.New(apperr.ErrPathExists,
 			fmt.Sprintf("remote file %q already exists (%s)", dest, remedies))
 	}
-}
-
-// uploadCheckSet drops the destination's file row from the file/dir
-// invariant checks when this upload supersedes or adopts whatever occupies
-// it. The active slice carries active AND pending rows (ActivePaths feeds
-// conflict checks), so both --replace and the adoptable-pending case need the
-// exclusion or a retry could never pass its own destination check.
-func uploadCheckSet(active []fsmodel.ActivePath, dest string, supersede bool) []fsmodel.ActivePath {
-	if !supersede {
-		return active
-	}
-	checkSet := make([]fsmodel.ActivePath, 0, len(active))
-	for _, ap := range active {
-		if !ap.IsDir && ap.Canonical == dest {
-			continue
-		}
-		checkSet = append(checkSet, ap)
-	}
-	return checkSet
 }
 
 // hashesUpload reports whether an upload of size bytes computes a content

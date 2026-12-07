@@ -354,11 +354,12 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 		return nil, nil, err
 	}
 	limit := a.uploadLimit(ctx)
-	// used holds only the destinations this run already claimed. Existing
+	// inRun holds only the destinations this run already claimed. Existing
 	// files are not in it on purpose: an occupied destination belongs to the
 	// conflict policy (--replace / --skip-existing / --auto-rename), while
-	// used only keeps two items of the same run from claiming one name.
-	used := map[string]bool{}
+	// inRun only keeps two items of the same run from claiming one name.
+	idx := fsmodel.NewPathIndex(active)
+	inRun := fsmodel.NewPathIndex(nil)
 
 	var items []*ImportSavedItem
 	var units []*importUnit
@@ -391,7 +392,7 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 			}
 			continue
 		}
-		dest, ok, conflict, err := a.planImportDest(into, msg, kind, opts.Policy, msg.GroupedID != 0, !opts.NoDedupe, active, used)
+		dest, ok, conflict, err := a.planImportDest(into, msg, kind, opts.Policy, msg.GroupedID != 0, !opts.NoDedupe, idx, inRun)
 		if err != nil {
 			item.Action = "fail"
 			item.Error = err.Error()
@@ -407,8 +408,8 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 		}
 		item.Action = "import"
 		item.Path = dest
-		used[dest] = true
-		active = append(active, fsmodel.ActivePath{Canonical: dest})
+		inRun.AddFile(dest)
+		idx.AddFile(dest)
 		if kind == importKindPhoto {
 			out.Photos++
 		}
@@ -445,7 +446,7 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 // immediate failure: with dedupe on, the occupant is very often this same item
 // from an earlier run, which the content hash resolves as a duplicate. The
 // returned conflict error is raised only if the hash proves otherwise.
-func (a *App) planImportDest(into string, msg telegram.Message, kind string, policy ConflictPolicy, albumMember, deferDupe bool, active []fsmodel.ActivePath, used map[string]bool) (dest string, ok bool, conflict, err error) {
+func (a *App) planImportDest(into string, msg telegram.Message, kind string, policy ConflictPolicy, albumMember, deferDupe bool, idx, inRun *fsmodel.PathIndex) (dest string, ok bool, conflict, err error) {
 	dir := into
 	if sub := savedSubChatName(msg); sub != "" {
 		if dir == "/" {
@@ -461,38 +462,21 @@ func (a *App) planImportDest(into string, msg telegram.Message, kind string, pol
 	if err != nil {
 		return "", false, nil, err
 	}
-	if used[dest] {
+	if inRun.HasFile(dest) {
 		// Two saved items claiming one name (album members without file
 		// names, repeated basenames): the later one steps aside rather than
-		// overwriting a sibling from the same run.
-		base := fsmodel.BaseName(dest)
-		parent := fsmodel.ParentPath(dest)
-		if parent != "/" {
-			parent += "/"
-		}
-		found := false
-		for i := 1; i <= 1000; i++ {
-			candidate, cerr := fsmodel.NormalizeCanonicalPath(parent + fsmodel.ConflictRenameCandidate(base, i))
-			if cerr != nil {
-				continue
-			}
-			if !used[candidate] {
-				dest = candidate
-				found = true
-				break
-			}
-		}
-		if !found {
+		// overwriting a sibling from the same run. The step-aside looks only
+		// at in-run names on purpose: a candidate the tree occupies must
+		// still land here so the conflict policy and content dedupe below
+		// resolve it (skip it, or match it as a duplicate) instead of the
+		// item silently importing under a deeper rename.
+		candidate, cerr := inRun.NextFreeName(dest, nil)
+		if cerr != nil {
 			return "", false, nil, apperr.New(apperr.ErrPathExists, fmt.Sprintf("no free name for %q", dest))
 		}
+		dest = candidate
 	}
-	activeExists := false
-	for _, ap := range active {
-		if !ap.IsDir && ap.Canonical == dest {
-			activeExists = true
-			break
-		}
-	}
+	activeExists := idx.HasFile(dest)
 	remedies := "use --replace, --skip-existing, or --auto-rename"
 	if albumMember {
 		remedies = "use --skip-existing or --auto-rename (album members cannot --replace)"
@@ -501,14 +485,14 @@ func (a *App) planImportDest(into string, msg telegram.Message, kind string, pol
 		return dest, true, apperr.New(apperr.ErrPathExists,
 			fmt.Sprintf("remote file %q already exists with different content (%s)", dest, remedies)), nil
 	}
-	resolved, keep, err := applyUploadPolicy(dest, policy, activeExists, !albumMember, active, remedies)
+	resolved, keep, err := applyUploadPolicy(dest, policy, activeExists, !albumMember, idx, remedies)
 	if err != nil {
 		return "", false, nil, err
 	}
 	if !keep {
 		return "", false, nil, nil
 	}
-	if err := fsmodel.CheckUploadConflict(resolved, active); err != nil {
+	if err := idx.CheckConflict(resolved, false); err != nil {
 		return "", false, nil, err
 	}
 	return resolved, true, nil, nil

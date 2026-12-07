@@ -143,6 +143,7 @@ func (a *App) runUpload(ctx context.Context, run uploadRun) (_ *uploadOutcome, e
 	if err != nil {
 		return nil, err
 	}
+	idx := fsmodel.NewPathIndex(active)
 
 	out := &uploadOutcome{albums: []AlbumGroup{}}
 	type indexedFailure struct {
@@ -167,7 +168,7 @@ func (a *App) runUpload(ctx context.Context, run uploadRun) (_ *uploadOutcome, e
 
 	var planned []*stagedUpload
 	for i, m := range run.members {
-		s, err := a.planUpload(ctx, channelID, run, i, m, active)
+		s, err := a.planUpload(ctx, channelID, run, i, m, idx)
 		if err != nil {
 			if err := report(i, m, err); err != nil {
 				return nil, err
@@ -201,7 +202,7 @@ func (a *App) runUpload(ctx context.Context, run uploadRun) (_ *uploadOutcome, e
 // planUpload resolves one member's destination against the index without
 // writing anything. A nil member with a nil error means --skip-existing
 // dropped it.
-func (a *App) planUpload(ctx context.Context, channelID int64, run uploadRun, index int, m uploadMember, active []fsmodel.ActivePath) (*stagedUpload, error) {
+func (a *App) planUpload(ctx context.Context, channelID int64, run uploadRun, index int, m uploadMember, idx *fsmodel.PathIndex) (*stagedUpload, error) {
 	size, err := a.checkUploadSource(ctx, m.localPath, m.dest, run.album)
 	if err != nil {
 		return nil, err
@@ -217,17 +218,17 @@ func (a *App) planUpload(ctx context.Context, channelID int64, run uploadRun, in
 	if run.album {
 		remedies = "use --skip-existing or --auto-rename"
 	}
-	dest, keep, err := applyUploadPolicy(m.dest, run.policy, activeExists, !run.album, active, remedies)
+	dest, keep, err := applyUploadPolicy(m.dest, run.policy, activeExists, !run.album, idx, remedies)
 	if err != nil {
 		return nil, err
 	}
 	if !keep {
 		return nil, nil
 	}
-	// File/dir invariants always apply; the destination itself is excluded
-	// when this upload replaces or adopts whatever sits there.
+	// File/dir invariants always apply; an existing file at the destination
+	// itself is exempt when this upload replaces or adopts it.
 	supersede := run.replaces() || pendingAdoptable
-	if err := fsmodel.CheckUploadConflict(dest, uploadCheckSet(active, dest, supersede)); err != nil {
+	if err := idx.CheckConflict(dest, supersede); err != nil {
 		return nil, err
 	}
 	s := &stagedUpload{uploadMember: m, index: index, size: size, bigFile: size > telegram.ResumableBigFileBytes}
