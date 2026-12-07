@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.1](https://github.com/thedavidweng/tg-drive/compare/v1.3.0...v1.3.1) (2026-12-07)
+
+
+### Performance
+
+* batch prepared statements in IndexBatch, O(1) slug collision checks ([#285](https://github.com/thedavidweng/tg-drive/issues/285)) ([614df05](https://github.com/thedavidweng/tg-drive/commit/614df05db023d5511f24050f602c1cf596467ca6))
+* **service:** use indexed prefix scans ([#287](https://github.com/thedavidweng/tg-drive/issues/287)) ([bbfc4a6](https://github.com/thedavidweng/tg-drive/commit/bbfc4a6a2ce1a0dfb8d716511f5737d464db4211))
+
+
+### Refactoring
+
+* add fsmodel.PathIndex, drop scanPathIndex and O(N^2) loops ([#286](https://github.com/thedavidweng/tg-drive/issues/286)) ([c9f7a3a](https://github.com/thedavidweng/tg-drive/commit/c9f7a3a7c902e1a3b310bfa0bb2cfa53eb75e66d))
+* **gui:** consolidate prompt broker and emitEvent helpers ([#284](https://github.com/thedavidweng/tg-drive/issues/284)) ([986c7ca](https://github.com/thedavidweng/tg-drive/commit/986c7ca88a3801ec2e9f42a8cf91bdb93c35001b))
+
 ## [1.3.0](https://github.com/thedavidweng/tg-drive/compare/v1.2.2...v1.3.0) (2026-12-06)
 
 
