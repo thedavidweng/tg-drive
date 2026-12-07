@@ -83,15 +83,14 @@ type SlugIndex struct {
 }
 
 // NewSlugIndex builds a SlugIndex from a flat SlugKey -> slug map preloaded
-// from path_segment_slugs.
+// from path_segment_slugs. The taken sets are filled lazily per parent:
+// keys cannot be split unambiguously when a parent path itself contains
+// "|", so the first lookup of a parent scans the map with the same prefix
+// rule slugsInParent used and caches the result.
 func NewSlugIndex(existing map[string]string) *SlugIndex {
 	idx := &SlugIndex{byKey: existing, takenByParent: map[string]map[string]bool{}}
 	if idx.byKey == nil {
 		idx.byKey = map[string]string{}
-	}
-	for k, v := range existing {
-		parent, _, _ := strings.Cut(k, "|")
-		idx.markTaken(parent, v)
 	}
 	return idx
 }
@@ -104,7 +103,22 @@ func (idx *SlugIndex) Get(parent, segment string) (string, bool) {
 
 // Taken reports whether slug is already assigned to any segment of parent.
 func (idx *SlugIndex) Taken(parent, slug string) bool {
-	return idx.takenByParent[parent][slug]
+	return idx.ensure(parent)[slug]
+}
+
+func (idx *SlugIndex) ensure(parent string) map[string]bool {
+	taken, ok := idx.takenByParent[parent]
+	if !ok {
+		taken = map[string]bool{}
+		prefix := parent + "|"
+		for k, v := range idx.byKey {
+			if strings.HasPrefix(k, prefix) {
+				taken[v] = true
+			}
+		}
+		idx.takenByParent[parent] = taken
+	}
+	return taken
 }
 
 // Put records the assignment of slug to segment under parent.
@@ -114,12 +128,7 @@ func (idx *SlugIndex) Put(parent, segment, slug string) {
 }
 
 func (idx *SlugIndex) markTaken(parent, slug string) {
-	taken := idx.takenByParent[parent]
-	if taken == nil {
-		taken = map[string]bool{}
-		idx.takenByParent[parent] = taken
-	}
-	taken[slug] = true
+	idx.ensure(parent)[slug] = true
 }
 
 // Map returns the flat SlugKey -> slug map backing the index.
