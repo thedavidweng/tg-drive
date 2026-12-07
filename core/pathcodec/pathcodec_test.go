@@ -61,3 +61,30 @@ func TestChainCollisionAtTwentySixFails(t *testing.T) {
 		t.Fatal("expected slug collision error")
 	}
 }
+
+func BenchmarkGenerateChain(b *testing.B) {
+	existing := map[string]string{}
+	for i := 0; i < 200; i++ {
+		parent := "/"
+		for d := 0; d < 5; d++ {
+			seg := string(rune('a'+i%26)) + string(rune('a'+d)) + string(rune('0'+i%10))
+			key := SlugKey(parent, seg)
+			if _, ok := existing[key]; !ok {
+				existing[key] = SegmentSlug(seg, 8)
+			}
+			if parent == "/" {
+				parent = "/" + seg
+			} else {
+				parent = parent + "/" + seg
+			}
+		}
+	}
+	idx := NewSlugIndex(existing)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := GenerateChainIndex("/aa0/bb0/cc0/dd0/ee0/file.txt", idx); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

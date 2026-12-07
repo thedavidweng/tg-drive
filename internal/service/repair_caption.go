@@ -87,6 +87,7 @@ func (a *App) RepairCaptions(ctx context.Context, remotePath string, dryRun, con
 	_ = rows.Close()
 
 	existingSlugs := a.loadSlugMap(ctx, channelID)
+	slugIdx := pathcodec.NewSlugIndex(existingSlugs)
 	items := make([]captionRepairItem, 0, len(targets))
 	cleaned, planned, skipped, failed := 0, 0, 0, 0
 	for _, target := range targets {
@@ -98,7 +99,7 @@ func (a *App) RepairCaptions(ctx context.Context, remotePath string, dryRun, con
 			MessageID: target.messageID,
 		}
 		it := Item{Path: target.path, MessageID: target.messageID}
-		tags, _, tagErr := pathcodec.GenerateChain(target.path, existingSlugs)
+		tags, _, tagErr := pathcodec.GenerateChainIndex(target.path, slugIdx)
 		if tagErr != nil {
 			item.Action = "failed"
 			item.Reason = tagErr.Error()
