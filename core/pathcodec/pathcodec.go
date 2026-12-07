@@ -127,8 +127,18 @@ func (idx *SlugIndex) Put(parent, segment, slug string) {
 	idx.markTaken(parent, slug)
 }
 
+// markTaken records slug under parent. Because the flat key format is
+// ambiguous when a parent path contains "|" (a key of parent "/a|b" also
+// carries the prefix of parent "/a"), every cached parent whose prefix the
+// new key matches is updated, not only the exact one.
 func (idx *SlugIndex) markTaken(parent, slug string) {
 	idx.ensure(parent)[slug] = true
+	key := SlugKey(parent, "")
+	for p, taken := range idx.takenByParent {
+		if p != parent && strings.HasPrefix(key, p+"|") {
+			taken[slug] = true
+		}
+	}
 }
 
 // Map returns the flat SlugKey -> slug map backing the index.
