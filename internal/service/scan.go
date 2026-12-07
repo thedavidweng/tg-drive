@@ -87,7 +87,7 @@ func (a *App) Scan(ctx context.Context, opts ScanOptions) (*ScanResult, error) {
 		albumGroups:     map[int64][]int{},
 		coveredGroups:   map[int64]bool{},
 		albumCorrupt:    map[int64]bool{},
-		paths:           newScanPathIndex(),
+		paths:           fsmodel.NewPathIndex(nil),
 	}
 
 	if !opts.Full {
@@ -97,7 +97,7 @@ func (a *App) Scan(ctx context.Context, opts ScanOptions) (*ScanResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		r.paths.seed(active)
+		r.paths = fsmodel.NewPathIndex(active)
 	}
 	slugs, err := a.loadExistingSlugs(ctx, channelID)
 	if err != nil {
@@ -244,7 +244,7 @@ func (a *App) Scan(ctx context.Context, opts ScanOptions) (*ScanResult, error) {
 			if r.committed[op.messageID] {
 				r.seen[op.meta.CanonicalPath] = true
 				r.seenMedia[op.messageID] = true
-				r.paths.addFile(op.meta.CanonicalPath)
+				r.paths.AddFile(op.meta.CanonicalPath)
 			}
 		}
 	} else if opts.Full {
@@ -454,7 +454,7 @@ type scanRun struct {
 	maxOpID          int
 	committed        map[int]bool
 
-	paths       *scanPathIndex
+	paths       *fsmodel.PathIndex
 	slugMap     map[string]string
 	pendingErrs map[int]bool
 
@@ -536,52 +536,6 @@ func (a *App) committedSince(ctx context.Context, channelID int64, since string)
 	return out, rows.Err()
 }
 
-// scanPathIndex is the O(1) conflict bookkeeping for one scan pass: which
-// paths are files, which are directories, and which directories have active
-// descendants.
-type scanPathIndex struct {
-	entries   map[string]bool // path -> isDir
-	dirsInUse map[string]bool // dir path with active file descendants
-}
-
-func newScanPathIndex() *scanPathIndex {
-	return &scanPathIndex{entries: map[string]bool{}, dirsInUse: map[string]bool{}}
-}
-
-func (p *scanPathIndex) seed(active []fsmodel.ActivePath) {
-	for _, ap := range active {
-		if ap.IsDir {
-			p.entries[ap.Canonical] = true
-		} else {
-			p.addFile(ap.Canonical)
-		}
-	}
-}
-
-// addFile records a file path and marks its ancestor directories in use.
-func (p *scanPathIndex) addFile(canonical string) {
-	p.entries[canonical] = false
-	for _, anc := range fsmodel.AncestorPaths(canonical) {
-		p.entries[anc] = true
-		p.dirsInUse[anc] = true
-	}
-}
-
-// conflict mirrors fsmodel.CheckUploadConflict for a scan op. The op's own
-// path is excluded (re-indexing a path replaces whatever sits there), matching
-// the pre-scan filtered conflict check.
-func (p *scanPathIndex) conflict(dest string) error {
-	for _, anc := range fsmodel.AncestorPaths(dest) {
-		if isDir, ok := p.entries[anc]; ok && !isDir {
-			return apperr.New(apperr.ErrPathAncestorIsFile, "ancestor path is a file: "+anc)
-		}
-	}
-	if p.dirsInUse[dest] {
-		return apperr.New(apperr.ErrPathIsDirectory, "destination has active descendants: "+dest)
-	}
-	return nil
-}
-
 // recordScanError upserts a scan error row for one message.
 func (r *scanRun) recordScanError(ctx context.Context, messageID int, code, message, excerpt string) {
 	r.invalid++
@@ -625,7 +579,7 @@ func (r *scanRun) commitChunk(ctx context.Context, chunk, rest []scanIndexOp) er
 		}
 		// Conflict-check here, after earlier winners registered their paths,
 		// so file/dir collisions inside one chunk are caught too.
-		if conflictErr := r.paths.conflict(op.meta.CanonicalPath); conflictErr != nil {
+		if conflictErr := r.paths.CheckConflict(op.meta.CanonicalPath, true); conflictErr != nil {
 			code := apperr.ErrPathInvalid
 			if ae, ok := apperr.As(conflictErr); ok {
 				code = ae.Code
@@ -659,7 +613,7 @@ func (r *scanRun) commitChunk(ctx context.Context, chunk, rest []scanIndexOp) er
 		}
 		entries = append(entries, entry)
 		indexed = append(indexed, Item{Path: op.meta.CanonicalPath, MessageID: op.messageID})
-		r.paths.addFile(op.meta.CanonicalPath)
+		r.paths.AddFile(op.meta.CanonicalPath)
 		if r.pendingErrs[op.messageID] {
 			resolveIDs = append(resolveIDs, op.messageID)
 		}
