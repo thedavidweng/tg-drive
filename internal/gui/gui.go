@@ -265,7 +265,7 @@ func Open() (*Services, func(), error) {
 	}
 	state.manager = state.newManager(app)
 	authContext, cancelAuth := context.WithCancel(context.Background())
-	auth := &Auth{state: state, prompts: map[string]chan promptAnswer{}, lifetime: authContext, stop: cancelAuth}
+	auth := &Auth{state: state, broker: newPromptBroker(), lifetime: authContext, stop: cancelAuth}
 	closeServices := auth.close
 	if omarchyDetect() && omarchyThemeDir() != "" {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -282,7 +282,7 @@ func Open() (*Services, func(), error) {
 		Channels:    &Channels{state: state, drive: drive},
 		Transfers:   transfers,
 		Settings:    settings,
-		Import:      &Import{state: state, prompts: map[string]chan promptAnswer{}},
+		Import:      &Import{state: state, broker: newPromptBroker()},
 		Maintenance: &Maintenance{state: state},
 		state:       state,
 	}, closeServices, nil

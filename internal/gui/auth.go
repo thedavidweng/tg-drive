@@ -19,10 +19,9 @@ import (
 type Auth struct {
 	state *appState
 
-	mu        sync.Mutex
-	emitter   func(AuthPrompt)
-	prompts   map[string]chan promptAnswer
-	promptSeq int
+	mu      sync.Mutex
+	emitter func(AuthPrompt)
+	broker  *promptBroker
 	// loginCancel and loginDone belong to the login in progress, if any.
 	loginCancel context.CancelFunc
 	loginDone   chan struct{}
@@ -53,6 +52,7 @@ func (a *Auth) close() {
 	a.closeOnce.Do(func() {
 		a.mu.Lock()
 		a.closed = true
+		a.broker.Close()
 		a.stop()
 		cancel, done := a.loginCancel, a.loginDone
 		if cancel != nil {
@@ -94,12 +94,6 @@ type AuthPrompt struct {
 	Resent bool `json:"resent"`
 	// SentAt is when the code was sent (RFC 3339), empty when unknown.
 	SentAt string `json:"sent_at,omitempty"`
-}
-
-// promptAnswer is what the frontend sends back for one AuthPrompt.
-type promptAnswer struct {
-	value string
-	err   error
 }
 
 // AuthUser identifies the logged-in Telegram account.
@@ -300,63 +294,29 @@ func (a *Auth) Logout(ctx context.Context) (resultErr error) {
 
 // AnswerPrompt supplies the value for the pending prompt with the given ID.
 func (a *Auth) AnswerPrompt(_ context.Context, id, value string) error {
-	return a.resolve(id, promptAnswer{value: value})
+	return toError(a.broker.Answer(id, value))
 }
 
 // CancelPrompt aborts the pending prompt with the given ID, cancelling the
 // login that asked.
 func (a *Auth) CancelPrompt(_ context.Context, id string) error {
-	return a.resolve(id, promptAnswer{err: apperr.Cancelled()})
-}
-
-func (a *Auth) resolve(id string, answer promptAnswer) error {
-	a.mu.Lock()
-	ch, ok := a.prompts[id]
-	if a.closed {
-		ok = false
-	}
-	a.mu.Unlock()
-	if !ok {
-		return toError(apperr.New(apperr.ErrUsage, "no pending prompt with that id"))
-	}
-	// The buffer holds one answer; a duplicate drops instead of parking this
-	// binding call on a channel nobody reads any more.
-	select {
-	case ch <- answer:
-	default:
-	}
-	return nil
+	return toError(a.broker.Cancel(id))
 }
 
 // ask emits the prompt through the wired emitter and waits for the
 // frontend's answer.
 func (a *Auth) ask(ctx context.Context, prompt AuthPrompt) (string, error) {
-	a.mu.Lock()
-	if a.closed || ctx.Err() != nil {
-		a.mu.Unlock()
-		return "", apperr.Cancelled()
-	}
-	a.promptSeq++
-	prompt.ID = fmt.Sprintf("prompt-%d", a.promptSeq)
-	ch := make(chan promptAnswer, 1)
-	a.prompts[prompt.ID] = ch
-	emitter := a.emitter
-	a.mu.Unlock()
-	defer func() {
+	return a.broker.Ask(ctx, "prompt-", func(id string) error {
+		prompt.ID = id
 		a.mu.Lock()
-		delete(a.prompts, prompt.ID)
+		emitter := a.emitter
 		a.mu.Unlock()
-	}()
-	if emitter == nil {
-		return "", fmt.Errorf("auth prompt emitter not wired")
-	}
-	emitter(prompt)
-	select {
-	case answer := <-ch:
-		return answer.value, answer.err
-	case <-ctx.Done():
-		return "", apperr.Cancelled()
-	}
+		if emitter == nil {
+			return fmt.Errorf("auth prompt emitter not wired")
+		}
+		emitter(prompt)
+		return nil
+	})
 }
 
 // Status reports the GUI session's setup and login state. An offline app
