@@ -22,7 +22,9 @@ func NewPathIndex(active []ActivePath) *PathIndex {
 	p := &PathIndex{entries: map[string]bool{}, dirsInUse: map[string]bool{}}
 	for _, ap := range active {
 		if ap.IsDir {
-			p.entries[strings.TrimSuffix(ap.Canonical, "/")] = true
+			canon := strings.TrimSuffix(ap.Canonical, "/")
+			p.setDir(canon)
+			p.markAncestorsInUse(canon)
 		} else {
 			p.AddFile(ap.Canonical)
 		}
@@ -30,13 +32,28 @@ func NewPathIndex(active []ActivePath) *PathIndex {
 	return p
 }
 
+// setDir records a directory unless a file already claims the path: in an
+// inconsistent tree the file entry is the more specific conflict signal, so
+// ancestor bookkeeping never downgrades it.
+func (p *PathIndex) setDir(canonical string) {
+	if isDir, ok := p.entries[canonical]; !ok || isDir {
+		p.entries[canonical] = true
+	}
+}
+
+// markAncestorsInUse records that the ancestor directories of canonical have
+// active descendants.
+func (p *PathIndex) markAncestorsInUse(canonical string) {
+	for _, anc := range AncestorPaths(canonical) {
+		p.setDir(anc)
+		p.dirsInUse[anc] = true
+	}
+}
+
 // AddFile records a file path and marks its ancestor directories in use.
 func (p *PathIndex) AddFile(canonical string) {
 	p.entries[canonical] = false
-	for _, anc := range AncestorPaths(canonical) {
-		p.entries[anc] = true
-		p.dirsInUse[anc] = true
-	}
+	p.markAncestorsInUse(canonical)
 }
 
 // HasFile reports whether a file sits exactly at canonical.
