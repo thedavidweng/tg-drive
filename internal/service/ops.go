@@ -95,13 +95,21 @@ func (a *App) ListDir(ctx context.Context, remotePath string) ([]LSEntry, error)
 	if prefix != "/" {
 		prefix += "/"
 	}
-	rows, err := a.DB.Raw().QueryContext(ctx, `
+	lower, upper, bounded := pathPrefixBounds(prefix)
+	fileRange := ""
+	args := []any{channelID}
+	if bounded {
+		fileRange = " and canonical_path >= ? and canonical_path < ?"
+		args = append(args, lower, upper)
+	}
+	args = append(args, channelID, p)
+	rows, err := a.DB.Raw().QueryContext(ctx, fmt.Sprintf(`
 		select canonical_path, display_name, 'file' as type, coalesce(size,0), status, 0, coalesce(content_hash,''), updated_at
-		from files where channel_id=? and status='active' and canonical_path like ? escape '\'
+		from files where channel_id=? and status='active'%s
 		union
 		select canonical_path, display_name, 'dir', 0, '', ephemeral, '', updated_at
 		from nodes where channel_id=? and type='dir' and parent_path=?
-		order by type desc, display_name`, channelID, escapeLike(prefix)+"%", channelID, p)
+		order by type desc, display_name`, fileRange), args...)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.ErrDB, "ls", err)
 	}
@@ -165,13 +173,13 @@ func (a *App) ListDir(ctx context.Context, remotePath string) ([]LSEntry, error)
 	return out, nil
 }
 
-// escapeLike escapes SQLite LIKE wildcards so path segments containing
-// '_' or '%' match literally (queries use ESCAPE '\').
-func escapeLike(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `%`, `\%`)
-	s = strings.ReplaceAll(s, `_`, `\_`)
-	return s
+func pathPrefixBounds(prefix string) (string, string, bool) {
+	if prefix == "/" {
+		return "", "", false
+	}
+	runes := []rune(prefix)
+	runes[len(runes)-1]++
+	return prefix, string(runes), true
 }
 
 // TreeNode is a tree entry.
@@ -182,28 +190,162 @@ type TreeNode struct {
 	Children []TreeNode `json:"children,omitempty"`
 }
 
+type treeBuilder struct {
+	root     string
+	children map[string]map[string]*TreeNode
+	dirs     map[string]*TreeNode
+}
+
+func newTreeBuilder(root string) *treeBuilder {
+	return &treeBuilder{
+		root:     root,
+		children: map[string]map[string]*TreeNode{},
+		dirs:     map[string]*TreeNode{},
+	}
+}
+
+func (b *treeBuilder) addChild(parent string, node *TreeNode) {
+	children := b.children[parent]
+	if children == nil {
+		children = map[string]*TreeNode{}
+		b.children[parent] = children
+	}
+	if _, exists := children[node.Path]; !exists {
+		children[node.Path] = node
+	}
+}
+
+func (b *treeBuilder) ensureDir(path, displayName string) {
+	if path == b.root || path == "" {
+		return
+	}
+	if _, exists := b.dirs[path]; exists {
+		return
+	}
+	parent := fsmodel.ParentPath(path)
+	b.ensureDir(parent, fsmodel.BaseName(parent))
+	if displayName == "" {
+		displayName = fsmodel.BaseName(path)
+	}
+	node := &TreeNode{Path: path, Name: displayName, Type: "dir"}
+	b.dirs[path] = node
+	b.addChild(parent, node)
+}
+
+func (b *treeBuilder) addDir(path, displayName string) {
+	b.ensureDir(path, displayName)
+}
+
+func (b *treeBuilder) addFile(path, displayName string) {
+	parent := fsmodel.ParentPath(path)
+	b.ensureDir(parent, fsmodel.BaseName(parent))
+	b.addChild(parent, &TreeNode{Path: path, Name: displayName, Type: "file"})
+}
+
+func (b *treeBuilder) hasChildren() bool {
+	return len(b.children) != 0
+}
+
+func (b *treeBuilder) materialize(dir string, maxDepth int) []TreeNode {
+	children := b.children[dir]
+	ordered := make([]*TreeNode, 0, len(children))
+	for _, child := range children {
+		ordered = append(ordered, child)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].Type != ordered[j].Type {
+			return ordered[i].Type == "dir"
+		}
+		return ordered[i].Name < ordered[j].Name
+	})
+	var out []TreeNode
+	for _, child := range ordered {
+		node := TreeNode{Path: child.Path, Name: child.Name, Type: child.Type}
+		if child.Type == "dir" && maxDepth > 1 {
+			node.Children = b.materialize(child.Path, maxDepth-1)
+		}
+		out = append(out, node)
+	}
+	return out
+}
+
 // Tree builds a directory tree up to maxDepth.
 func (a *App) Tree(ctx context.Context, remotePath string, maxDepth int) ([]TreeNode, error) {
-	entries, err := a.ListDir(ctx, remotePath)
+	p, err := fsmodel.NormalizeCanonicalPath(strings.TrimRight(remotePath, "/"))
 	if err != nil {
 		return nil, err
 	}
+	ch, err := a.channel(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx = ch.telegramContext(ctx)
 	if maxDepth == 0 {
 		maxDepth = 32
 	}
-	var nodes []TreeNode
-	for _, e := range entries {
-		node := TreeNode{Path: e.Path, Name: e.Name, Type: e.Type}
-		if e.Type == "dir" && maxDepth > 1 {
-			children, err := a.Tree(ctx, e.Path, maxDepth-1)
-			if err != nil {
-				return nil, err
-			}
-			node.Children = children
-		}
-		nodes = append(nodes, node)
+	prefix := p
+	if prefix != "/" {
+		prefix += "/"
 	}
-	return nodes, nil
+	lower, upper, bounded := pathPrefixBounds(prefix)
+	pathRange := ""
+	rangeArgs := []any{}
+	if bounded {
+		pathRange = " and canonical_path >= ? and canonical_path < ?"
+		rangeArgs = append(rangeArgs, lower, upper)
+	}
+	parts := []string{
+		fmt.Sprintf(`select canonical_path, display_name, 'file', 0 from files where channel_id=? and status='active'%s`, pathRange),
+		fmt.Sprintf(`select canonical_path, display_name, 'dir', 1 from nodes where channel_id=? and type='dir'%s`, pathRange),
+	}
+	args := []any{ch.rowID}
+	args = append(args, rangeArgs...)
+	args = append(args, ch.rowID)
+	args = append(args, rangeArgs...)
+	if p != "/" {
+		parts = append(parts,
+			`select canonical_path, display_name, 'root_file', 2 from files where channel_id=? and status='active' and canonical_path=?`,
+			`select canonical_path, display_name, 'root_dir', 3 from nodes where channel_id=? and type='dir' and canonical_path=?`,
+		)
+		args = append(args, ch.rowID, p, ch.rowID, p)
+	}
+	rows, err := a.DB.Raw().QueryContext(ctx, strings.Join(parts, "\nunion all\n")+"\norder by 4, 1", args...)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.ErrDB, "tree", err)
+	}
+	defer func() { _ = rows.Close() }()
+	builder := newTreeBuilder(p)
+	var rootFile *TreeNode
+	rootDir := false
+	for rows.Next() {
+		var path, name, kind string
+		var sourceOrder int
+		if err := rows.Scan(&path, &name, &kind, &sourceOrder); err != nil {
+			return nil, apperr.Wrap(apperr.ErrDB, "read tree", err)
+		}
+		switch kind {
+		case "file":
+			builder.addFile(path, name)
+		case "dir":
+			builder.addDir(path, name)
+		case "root_file":
+			rootFile = &TreeNode{Path: path, Name: name, Type: "file"}
+		case "root_dir":
+			rootDir = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Wrap(apperr.ErrDB, "read tree", err)
+	}
+	if !builder.hasChildren() && p != "/" {
+		if rootFile != nil {
+			return []TreeNode{*rootFile}, nil
+		}
+		if !rootDir {
+			return nil, apperr.New(apperr.ErrRemoteNotFound, fmt.Sprintf("remote path %q not found", p))
+		}
+	}
+	return builder.materialize(p, maxDepth), nil
 }
 
 // StatusResult reports auth, binding, and index health. Authenticated is nil

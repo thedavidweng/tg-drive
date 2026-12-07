@@ -79,11 +79,18 @@ func (a *App) FindDuplicates(ctx context.Context, remotePath string) (*DedupeRes
 	if prefix != "/" {
 		prefix += "/"
 	}
-	rows, err := a.DB.Raw().QueryContext(ctx, `
+	lower, upper, bounded := pathPrefixBounds(prefix)
+	pathRange := ""
+	args := []any{ch.rowID}
+	if bounded {
+		pathRange = " and (canonical_path=? or (canonical_path >= ? and canonical_path < ?))"
+		args = append(args, p, lower, upper)
+	}
+	rows, err := a.DB.Raw().QueryContext(ctx, fmt.Sprintf(`
 		select canonical_path, coalesce(size, 0), coalesce(content_hash, '')
 		from files
-		where channel_id=? and status='active' and (canonical_path=? or canonical_path like ? escape '\')
-		order by canonical_path`, ch.rowID, p, escapeLike(prefix)+"%")
+		where channel_id=? and status='active'%s
+		order by canonical_path`, pathRange), args...)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.ErrDB, "find duplicates", err)
 	}
