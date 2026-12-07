@@ -11,6 +11,7 @@ import (
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
 	"github.com/thedavidweng/tg-drive/core/manifest"
+	"github.com/thedavidweng/tg-drive/core/pathcodec"
 	"github.com/thedavidweng/tg-drive/core/publisher"
 	"github.com/thedavidweng/tg-drive/core/telegram"
 )
@@ -104,6 +105,7 @@ func (a *App) Scan(ctx context.Context, opts ScanOptions) (*ScanResult, error) {
 		return nil, err
 	}
 	r.slugMap = slugs
+	r.slugIdx = pathcodec.NewSlugIndex(slugs)
 	r.pendingErrs, err = a.pendingScanErrorIDs(ctx, channelID)
 	if err != nil {
 		return nil, err
@@ -456,6 +458,7 @@ type scanRun struct {
 
 	paths       *scanPathIndex
 	slugMap     map[string]string
+	slugIdx     *pathcodec.SlugIndex
 	pendingErrs map[int]bool
 
 	invalid       int
@@ -650,6 +653,7 @@ func (r *scanRun) commitChunk(ctx context.Context, chunk, rest []scanIndexOp) er
 			ManifestChatID: op.manifestChat,
 			Meta:           op.meta,
 			ExistingSlugs:  r.slugMap,
+			SlugIdx:        r.slugIdx,
 			ReplaceFileID:  supersedeID,
 			Now:            r.now,
 		})

@@ -53,6 +53,9 @@ type RenderRequest struct {
 	// ExistingSlugs is the current parent|segment -> slug map. Render adds
 	// the slugs it mints, so members rendered in turn share one map.
 	ExistingSlugs map[string]string
+	// SlugIdx, when set, is the shared index batch loops reuse across
+	// files instead of rebuilding one per Render call.
+	SlugIdx *pathcodec.SlugIndex
 }
 
 // Rendition is the output of one rendering pass: the caption, the hashtag
@@ -154,6 +157,9 @@ type ReindexRequest struct {
 	Meta manifest.ParsedMeta
 	// ExistingSlugs is the current parent|segment -> slug map.
 	ExistingSlugs map[string]string
+	// SlugIdx, when set, is the shared index batch loops reuse across
+	// files instead of rebuilding one per file.
+	SlugIdx *pathcodec.SlugIndex
 	// ReplaceFileID is an active file to mark as superseded in the same
 	// commit.
 	ReplaceFileID int64
@@ -188,7 +194,11 @@ func (p *Publisher) Render(req RenderRequest) (*Rendition, error) {
 	}
 	meta := req.Meta
 	fillMeta(&meta)
-	tags, slugMaps, err := pathcodec.GenerateChain(meta.CanonicalPath, req.ExistingSlugs)
+	idx := req.SlugIdx
+	if idx == nil {
+		idx = pathcodec.NewSlugIndex(req.ExistingSlugs)
+	}
+	tags, slugMaps, err := pathcodec.GenerateChainIndex(meta.CanonicalPath, idx)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +347,11 @@ func (p *Publisher) PrepareReindex(req ReindexRequest) (Reindexing, error) {
 	if meta.DisplayName == "" {
 		meta.DisplayName = fsmodel.BaseName(meta.CanonicalPath)
 	}
-	tags, slugMaps, err := pathcodec.GenerateChain(meta.CanonicalPath, req.ExistingSlugs)
+	idx := req.SlugIdx
+	if idx == nil {
+		idx = pathcodec.NewSlugIndex(req.ExistingSlugs)
+	}
+	tags, slugMaps, err := pathcodec.GenerateChainIndex(meta.CanonicalPath, idx)
 	if err != nil {
 		return Reindexing{}, err
 	}

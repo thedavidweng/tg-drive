@@ -11,6 +11,7 @@ import (
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
 	"github.com/thedavidweng/tg-drive/core/manifest"
+	"github.com/thedavidweng/tg-drive/core/pathcodec"
 	"github.com/thedavidweng/tg-drive/core/publisher"
 	"github.com/thedavidweng/tg-drive/core/telegram"
 )
@@ -281,6 +282,7 @@ func (a *App) publishLocked(ctx context.Context, run uploadRun, ch uploadChannel
 	if err != nil {
 		return err
 	}
+	slugIdx := pathcodec.NewSlugIndex(existingSlugs)
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	var staged []*stagedUpload
@@ -298,7 +300,7 @@ func (a *App) publishLocked(ctx context.Context, run uploadRun, ch uploadChannel
 		if err := cancelled(ctx); err != nil {
 			return abortStaging(err)
 		}
-		if err := a.stageUpload(ctx, run, ch, s, existingSlugs, now); err != nil {
+		if err := a.stageUpload(ctx, run, ch, s, existingSlugs, slugIdx, now); err != nil {
 			if stopsRun(ctx, err) {
 				return abortStaging(apperr.Cancelled())
 			}
@@ -350,7 +352,7 @@ func (a *App) publishLocked(ctx context.Context, run uploadRun, ch uploadChannel
 // the content identity is known (adopt on match so a plain retry resumes,
 // supersede under --replace, refuse otherwise), renders the caption once,
 // and stages the member's pending row.
-func (a *App) stageUpload(ctx context.Context, run uploadRun, ch uploadChannel, s *stagedUpload, existingSlugs map[string]string, now string) error {
+func (a *App) stageUpload(ctx context.Context, run uploadRun, ch uploadChannel, s *stagedUpload, existingSlugs map[string]string, slugIdx *pathcodec.SlugIndex, now string) error {
 	if a.hashesUpload(run.noHash, s.size) {
 		run.opts.Observer.stage(s.item(), StageHashing)
 	}
@@ -387,7 +389,7 @@ func (a *App) stageUpload(ctx context.Context, run uploadRun, ch uploadChannel, 
 			adoptFileID = pending.rowID
 		}
 	}
-	rendition, err := a.renderUpload(s.dest, s.localPath, s.size, hash, now, ch.manifestChat, existingSlugs, s.humanCaption)
+	rendition, err := a.renderUpload(s.dest, s.localPath, s.size, hash, now, ch.manifestChat, existingSlugs, slugIdx, s.humanCaption)
 	if err != nil {
 		return err
 	}

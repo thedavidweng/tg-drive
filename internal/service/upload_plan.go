@@ -9,6 +9,7 @@ import (
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
 	"github.com/thedavidweng/tg-drive/core/manifest"
+	"github.com/thedavidweng/tg-drive/core/pathcodec"
 	"github.com/thedavidweng/tg-drive/core/publisher"
 	"github.com/thedavidweng/tg-drive/core/telegram"
 )
@@ -193,7 +194,7 @@ func (a *App) stagePendingRow(ctx context.Context, channelRowID int64, dest, loc
 // renderUpload runs the one rendering pass of an upload. humanPrefix is the
 // source message's own caption kept on top of the rendered block (imports);
 // ordinary uploads pass an empty prefix.
-func (a *App) renderUpload(dest, localPath string, size int64, contentHash, now, manifestChat string, existingSlugs map[string]string, humanPrefix string) (*publisher.Rendition, error) {
+func (a *App) renderUpload(dest, localPath string, size int64, contentHash, now, manifestChat string, existingSlugs map[string]string, slugIdx *pathcodec.SlugIndex, humanPrefix string) (*publisher.Rendition, error) {
 	return a.publisher().Render(publisher.RenderRequest{
 		Meta: manifest.FileMeta{
 			CanonicalPath: dest,
@@ -207,6 +208,7 @@ func (a *App) renderUpload(dest, localPath string, size int64, contentHash, now,
 		HumanPrefix:    humanPrefix,
 		ManifestChatID: manifestChat,
 		ExistingSlugs:  existingSlugs,
+		SlugIdx:        slugIdx,
 	})
 }
 
