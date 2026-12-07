@@ -67,12 +67,6 @@ func (d *Drive) list(ctx context.Context, path string) ([]Entry, error) {
 	return out, nil
 }
 
-func (d *Drive) emitEvent(name string, data any) {
-	if d.emit != nil {
-		d.emit(name, data)
-	}
-}
-
 // resetView forgets the directory the frontend is showing. Channels calls it
 // when switching channels: the path belongs to the old channel's tree, and
 // index sync must not re-read it against the new one.
@@ -174,7 +168,7 @@ type ScanOutcome struct {
 // index. While it runs it emits ScanProgress events; the final event
 // carries the completed counts.
 func (d *Drive) Scan(ctx context.Context) (*ScanOutcome, error) {
-	prog := &scanProgress{emit: d.emitEvent}
+	prog := &scanProgress{emit: d.emit.emitEvent}
 	res, err := d.state.current().Scan(d.state.scoped(ctx), service.ScanOptions{Full: true, Observer: prog.observer()})
 	if err != nil {
 		return nil, toError(err)

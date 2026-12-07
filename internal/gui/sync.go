@@ -107,5 +107,5 @@ func (d *Drive) refreshCurrent(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	d.emitEvent(EventDirectoryChanged, DirectoryChanged{Path: path, Entries: entries})
+	d.emit.emitEvent(EventDirectoryChanged, DirectoryChanged{Path: path, Entries: entries})
 }

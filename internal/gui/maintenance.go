@@ -19,12 +19,6 @@ type Maintenance struct {
 	emit  Emitter
 }
 
-func (m *Maintenance) emitEvent(name string, data any) {
-	if m.emit != nil {
-		m.emit(name, data)
-	}
-}
-
 // --- adopt ----------------------------------------------------------------
 
 // AdoptOptions carries one adopt's settings. Confirm is the typed
@@ -205,7 +199,7 @@ func (m *Maintenance) Repair(ctx context.Context, opts RepairOptions) (*RepairOu
 		Confirm:         opts.Confirm,
 		DryRun:          opts.DryRun,
 		ContinueOnError: opts.ContinueOnError,
-		Observer:        (&itemTracker{emit: m.emitEvent, event: EventRepairItem}).observer(),
+		Observer:        (&itemTracker{emit: m.emit.emitEvent, event: EventRepairItem}).observer(),
 	}
 	switch opts.Mode {
 	case RepairModePending:

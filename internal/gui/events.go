@@ -12,6 +12,13 @@ import (
 // event manager to it; tests record calls. A nil Emitter drops events.
 type Emitter func(name string, data any)
 
+// emitEvent sends one typed event, dropping it when the Emitter is nil.
+func (e Emitter) emitEvent(name string, data any) {
+	if e != nil {
+		e(name, data)
+	}
+}
+
 // Typed event names. cmd/td-gui/events.go registers exactly these with
 // application.RegisterEvent, so the binding generator types them for the
 // frontend.

@@ -5,7 +5,6 @@ package gui
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/internal/service"
@@ -13,12 +12,9 @@ import (
 
 // Import is the facade service for Saved Messages import.
 type Import struct {
-	state *appState
-	emit  Emitter
-
-	mu      sync.Mutex
-	prompts map[string]chan promptAnswer
-	seq     int
+	state  *appState
+	emit   Emitter
+	broker *promptBroker
 }
 
 // ImportOptions carries one import's settings. Confirm is the typed
@@ -97,7 +93,7 @@ func (im *Import) run(ctx context.Context, opts ImportOptions, dryRun bool) (*Im
 		return nil, toError(apperr.New(apperr.ErrUsage,
 			fmt.Sprintf("unknown conflict policy %q (want fail, replace, skip, or rename)", opts.Policy)))
 	}
-	tracker := &itemTracker{emit: im.emitEvent, event: EventImportItem}
+	tracker := &itemTracker{emit: im.emit.emitEvent, event: EventImportItem}
 	res, err := im.state.current().ImportSaved(im.state.scoped(ctx), service.ImportSavedOptions{
 		Into:          opts.Into,
 		PhotosAs:      opts.PhotosAs,
@@ -121,63 +117,26 @@ func (im *Import) run(ctx context.Context, opts ImportOptions, dryRun bool) (*Im
 	return importOutcome(res), nil
 }
 
-func (im *Import) emitEvent(name string, data any) {
-	if im.emit != nil {
-		im.emit(name, data)
-	}
-}
-
 // AnswerPrompt supplies the photo presentation for the pending prompt:
 // "document" or "photo".
 func (im *Import) AnswerPrompt(_ context.Context, id, choice string) error {
-	return im.resolve(id, promptAnswer{value: choice})
+	return toError(im.broker.Answer(id, choice))
 }
 
 // CancelPrompt aborts the pending prompt, cancelling the import that asked.
 func (im *Import) CancelPrompt(_ context.Context, id string) error {
-	return im.resolve(id, promptAnswer{err: apperr.Cancelled()})
-}
-
-func (im *Import) resolve(id string, answer promptAnswer) error {
-	im.mu.Lock()
-	ch, ok := im.prompts[id]
-	im.mu.Unlock()
-	if !ok {
-		return toError(apperr.New(apperr.ErrUsage, "no pending prompt with that id"))
-	}
-	// The buffer holds one answer; a duplicate drops instead of parking this
-	// binding call on a channel nobody reads any more.
-	select {
-	case ch <- answer:
-	default:
-	}
-	return nil
+	return toError(im.broker.Cancel(id))
 }
 
 // askPhotos emits the photo prompt and waits for the frontend's answer.
 func (im *Import) askPhotos(ctx context.Context, photos int) (string, error) {
-	im.mu.Lock()
-	im.seq++
-	prompt := ImportPrompt{ID: fmt.Sprintf("import-prompt-%d", im.seq), Kind: PromptPhotos, Photos: photos}
-	ch := make(chan promptAnswer, 1)
-	im.prompts[prompt.ID] = ch
-	emit := im.emit
-	im.mu.Unlock()
-	defer func() {
-		im.mu.Lock()
-		delete(im.prompts, prompt.ID)
-		im.mu.Unlock()
-	}()
-	if emit == nil {
-		return "", apperr.New(apperr.ErrUsage, "import prompt emitter not wired")
-	}
-	emit(EventImportPrompt, prompt)
-	select {
-	case answer := <-ch:
-		return answer.value, answer.err
-	case <-ctx.Done():
-		return "", apperr.Cancelled()
-	}
+	return im.broker.Ask(ctx, "import-prompt-", func(id string) error {
+		if im.emit == nil {
+			return apperr.New(apperr.ErrUsage, "import prompt emitter not wired")
+		}
+		im.emit(EventImportPrompt, ImportPrompt{ID: id, Kind: PromptPhotos, Photos: photos})
+		return nil
+	})
 }
 
 func importOutcome(res *service.ImportSavedResult) *ImportOutcome {
