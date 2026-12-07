@@ -354,12 +354,12 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 		return nil, nil, err
 	}
 	limit := a.uploadLimit(ctx)
-	// used holds only the destinations this run already claimed. Existing
+	// inRun holds only the destinations this run already claimed. Existing
 	// files are not in it on purpose: an occupied destination belongs to the
 	// conflict policy (--replace / --skip-existing / --auto-rename), while
-	// used only keeps two items of the same run from claiming one name.
+	// inRun only keeps two items of the same run from claiming one name.
 	idx := fsmodel.NewPathIndex(active)
-	used := map[string]bool{}
+	inRun := fsmodel.NewPathIndex(nil)
 
 	var items []*ImportSavedItem
 	var units []*importUnit
@@ -392,7 +392,7 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 			}
 			continue
 		}
-		dest, ok, conflict, err := a.planImportDest(into, msg, kind, opts.Policy, msg.GroupedID != 0, !opts.NoDedupe, idx, used)
+		dest, ok, conflict, err := a.planImportDest(into, msg, kind, opts.Policy, msg.GroupedID != 0, !opts.NoDedupe, idx, inRun)
 		if err != nil {
 			item.Action = "fail"
 			item.Error = err.Error()
@@ -408,7 +408,7 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 		}
 		item.Action = "import"
 		item.Path = dest
-		used[dest] = true
+		inRun.AddFile(dest)
 		idx.AddFile(dest)
 		if kind == importKindPhoto {
 			out.Photos++
@@ -446,7 +446,7 @@ func (a *App) planImportSaved(ctx context.Context, channelID int64, into string,
 // immediate failure: with dedupe on, the occupant is very often this same item
 // from an earlier run, which the content hash resolves as a duplicate. The
 // returned conflict error is raised only if the hash proves otherwise.
-func (a *App) planImportDest(into string, msg telegram.Message, kind string, policy ConflictPolicy, albumMember, deferDupe bool, idx *fsmodel.PathIndex, used map[string]bool) (dest string, ok bool, conflict, err error) {
+func (a *App) planImportDest(into string, msg telegram.Message, kind string, policy ConflictPolicy, albumMember, deferDupe bool, idx, inRun *fsmodel.PathIndex) (dest string, ok bool, conflict, err error) {
 	dir := into
 	if sub := savedSubChatName(msg); sub != "" {
 		if dir == "/" {
@@ -462,11 +462,15 @@ func (a *App) planImportDest(into string, msg telegram.Message, kind string, pol
 	if err != nil {
 		return "", false, nil, err
 	}
-	if used[dest] {
+	if inRun.HasFile(dest) {
 		// Two saved items claiming one name (album members without file
 		// names, repeated basenames): the later one steps aside rather than
-		// overwriting a sibling from the same run.
-		candidate, cerr := idx.NextFreeName(dest, used)
+		// overwriting a sibling from the same run. The step-aside looks only
+		// at in-run names on purpose: a candidate the tree occupies must
+		// still land here so the conflict policy and content dedupe below
+		// resolve it (skip it, or match it as a duplicate) instead of the
+		// item silently importing under a deeper rename.
+		candidate, cerr := inRun.NextFreeName(dest, nil)
 		if cerr != nil {
 			return "", false, nil, apperr.New(apperr.ErrPathExists, fmt.Sprintf("no free name for %q", dest))
 		}
