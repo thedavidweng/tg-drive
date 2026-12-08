@@ -208,9 +208,8 @@ function ImportStatus({ phase }: { phase: Phase }) {
   if (phase.state === "idle") return null
   if (phase.state === "failed") {
     return (
-      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" title={phase.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{phase.error.message}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{phase.error.code}</p>
       </div>
     )
   }

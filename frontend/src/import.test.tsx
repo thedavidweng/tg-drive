@@ -121,7 +121,7 @@ test("cancelling the photo prompt surfaces the cancellation", async () => {
   fireEvent.click(within(prompt).getByRole("button", { name: "Cancel" }))
 
   const alert = await screen.findByRole("alert")
-  expect(alert.textContent).toContain("ERR_CANCELLED")
+  expect(alert.getAttribute("title")).toBe("ERR_CANCELLED")
 })
 
 test("an unconfirmed run is rejected by the backend gate", async () => {

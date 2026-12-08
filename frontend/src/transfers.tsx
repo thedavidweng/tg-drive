@@ -82,9 +82,8 @@ export function TransfersScreen({ backend }: { backend: Backend }) {
   }
   if (list.state === "failed") {
     return (
-      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" title={list.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{list.error.message}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{list.error.code}</p>
       </div>
     )
   }
@@ -200,8 +199,8 @@ function TransferRow({
           {tr.items_failed ? ` · ${t("transfers.itemsFailed", { failed: tr.items_failed })}` : ""}
         </span>
         {tr.stage === "failed" && (
-          <span className="mt-0.5 block text-[11.5px] text-red">
-            {tr.error_message} <code className="font-mono text-[11px] opacity-80">{tr.error_code}</code>
+          <span className="mt-0.5 block text-[11.5px] text-red" title={tr.error_code}>
+            {tr.error_message}
           </span>
         )}
         {!terminal && <TransferProgress tr={tr} t={t} />}

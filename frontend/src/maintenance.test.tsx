@@ -156,7 +156,7 @@ test("doctor renders each check as pass, warn, or fail", async () => {
   await screen.findByText("2 passed, 1 warnings, 1 failed")
   const checks = screen.getByRole("list", { name: "Capability checks" })
   const rows = within(checks).getAllByRole("listitem")
-  expect(rows.length).toBe(5) // four checks plus the max-upload row
+  expect(rows.length).toBe(5) // four checks plus the upload-limit row
   const row = (name: string) => {
     const el = rows.find((r) => r.textContent?.startsWith(name))
     if (!el) throw new Error(`no check row for ${name}`)
@@ -168,11 +168,11 @@ test("doctor renders each check as pass, warn, or fail", async () => {
   expect(within(row("db_wal")).getByText("Fail")).toBeTruthy()
   expect(row("db_wal").textContent).toContain("not WAL")
   expect(within(row("upload")).getByText("Pass")).toBeTruthy()
-  expect(row("max_upload").textContent).toContain("2 GB")
+  expect(row("Upload limit per file").textContent).toContain("2 GB")
 
   // The path-codec doctor renders beside the checks.
-  const codec = screen.getByRole("list", { name: "Path codec" })
-  expect(within(codec).getByText("Fixed vectors")).toBeTruthy()
+  const codec = screen.getByRole("list", { name: "File-name check" })
+  expect(within(codec).getByText("Built-in test cases")).toBeTruthy()
   expect(within(codec).getAllByText("Pass").length).toBe(2)
 })
 

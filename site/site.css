@@ -14,8 +14,6 @@
   --secondary: #f4f4f5;
   --secondary-hover: #e9e9ec;
   --sky: #229ed9;
-  --glow-a: rgba(34, 158, 217, 0.28);
-  --glow-b: rgba(99, 102, 241, 0.16);
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans CJK SC",
     system-ui, sans-serif;
@@ -40,8 +38,6 @@
     --ink-fg: #18181b;
     --secondary: #1c1c1f;
     --secondary-hover: #26262a;
-    --glow-a: rgba(34, 158, 217, 0.2);
-    --glow-b: rgba(99, 102, 241, 0.18);
   }
 }
 
@@ -400,16 +396,6 @@ h1 {
   position: relative;
   margin: 8px -20px 0;
   padding: 0 0 24px;
-}
-
-.glow {
-  position: absolute;
-  inset: 6% 10% 14%;
-  z-index: -1;
-  background:
-    radial-gradient(50% 55% at 30% 45%, var(--glow-a), transparent 70%),
-    radial-gradient(45% 50% at 72% 55%, var(--glow-b), transparent 70%);
-  filter: blur(40px);
 }
 
 /* The box keeps the screenshot's 2142x1502 proportions whether it holds
@@ -779,13 +765,6 @@ h3 {
   }
 }
 
-@keyframes glow-in {
-  from {
-    opacity: 0;
-    transform: scale(0.85);
-  }
-}
-
 .enter {
   animation: enter 800ms var(--ease-out) both;
   animation-delay: calc(var(--i, 0) * 70ms + 60ms);
@@ -793,10 +772,6 @@ h3 {
 
 .shot {
   animation: shot-in 1100ms var(--ease-out) 320ms both;
-}
-
-.glow {
-  animation: glow-in 1600ms var(--ease-out) 420ms both;
 }
 
 .js .reveal {
@@ -835,14 +810,8 @@ h3 {
       opacity: 0;
     }
   }
-  @keyframes glow-in {
-    from {
-      opacity: 0;
-    }
-  }
   .enter,
-  .shot,
-  .glow {
+  .shot {
     animation-duration: 400ms;
   }
   .js .reveal {

@@ -394,9 +394,8 @@ function ListingCard({
   }
   if (listing.state === "failed") {
     return (
-      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" title={listing.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{listing.error.message}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{listing.error.code}</p>
       </div>
     )
   }
@@ -510,9 +509,8 @@ function TreeCard({
   }
   if (tree.state === "failed") {
     return (
-      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" title={tree.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{tree.error.message}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{tree.error.code}</p>
       </div>
     )
   }

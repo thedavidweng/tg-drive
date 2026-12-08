@@ -103,7 +103,7 @@ test("cancel on an active transfer calls the backend, which answers cancelled", 
   expect(within(rowIn(historyList(), "/big.bin")).getByText("Cancelled")).toBeTruthy()
 })
 
-test("a failed transfer shows the plain-language reason and the error code, and retry calls the backend", async () => {
+test("a failed transfer shows the plain-language reason, keeps the error code as a tooltip, and retry calls the backend", async () => {
   const backend = memoryBackend({})
   const t1 = transfer({
     id: "t1",
@@ -119,7 +119,8 @@ test("a failed transfer shows the plain-language reason and the error code, and 
 
   const row = rowIn(historyList(), "/big.bin")
   expect(row.textContent).toContain("telegram returned an error")
-  expect(row.textContent).toContain("ERR_TELEGRAM")
+  expect(row.textContent).not.toContain("ERR_TELEGRAM")
+  expect(within(row).getByText("telegram returned an error").getAttribute("title")).toBe("ERR_TELEGRAM")
   expect(within(row).getByText("Failed")).toBeTruthy()
 
   fireEvent.click(within(row).getByRole("button", { name: "Retry /big.bin" }))

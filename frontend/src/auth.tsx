@@ -22,9 +22,8 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
 
 export function ErrorAlert({ error }: { error: BackendError }) {
   return (
-    <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+    <div role="alert" title={error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
       <p>{error.message}</p>
-      <p className="mt-1 font-mono text-[11.5px] opacity-80">{error.code}</p>
     </div>
   )
 }
@@ -272,9 +271,8 @@ function LoginError({ error }: { error: BackendError }) {
   const wait = error.details?.retry_after_seconds
   if (error.code === "ERR_TELEGRAM_RATE_LIMITED" && typeof wait === "number") {
     return (
-      <div role="alert" className="rounded-card border border-line bg-amber-soft px-3.5 py-3 text-amber">
+      <div role="alert" title={error.code} className="rounded-card border border-line bg-amber-soft px-3.5 py-3 text-amber">
         <p>{t("auth.rateLimited", { wait: formatWait(wait, t) })}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{error.code}</p>
       </div>
     )
   }
