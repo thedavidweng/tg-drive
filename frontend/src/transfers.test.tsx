@@ -119,8 +119,7 @@ test("a failed transfer shows the plain-language reason, keeps the error code as
 
   const row = rowIn(historyList(), "/big.bin")
   expect(row.textContent).toContain("telegram returned an error")
-  expect(row.textContent).not.toContain("ERR_TELEGRAM")
-  expect(within(row).getByText("telegram returned an error").getAttribute("title")).toBe("ERR_TELEGRAM")
+  expect(within(row).getByText("Error code: ERR_TELEGRAM")).toBeTruthy()
   expect(within(row).getByText("Failed")).toBeTruthy()
 
   fireEvent.click(within(row).getByRole("button", { name: "Retry /big.bin" }))

@@ -10,7 +10,7 @@ import type {
   ItemEvent,
 } from "@/backend"
 import { Button } from "@/components/ui/button"
-import { Segmented } from "@/card"
+import { ErrorCode, Segmented } from "@/card"
 import { Sheet, SheetButtons } from "@/sheet"
 import { useI18n, type Translate } from "@/i18n"
 
@@ -208,8 +208,9 @@ function ImportStatus({ phase }: { phase: Phase }) {
   if (phase.state === "idle") return null
   if (phase.state === "failed") {
     return (
-      <div role="alert" title={phase.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{phase.error.message}</p>
+        <ErrorCode code={phase.error.code} />
       </div>
     )
   }

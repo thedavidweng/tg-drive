@@ -13,7 +13,7 @@ import type {
   RepairItem,
   RepairOutcome,
 } from "@/backend"
-import { Card, Segmented } from "@/card"
+import { Card, ErrorCode, Segmented } from "@/card"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetButtons } from "@/sheet"
 import { useI18n, type Translate } from "@/i18n"
@@ -47,8 +47,9 @@ function Checkbox({
 
 function FailedAlert({ error }: { error: BackendError }) {
   return (
-    <div role="alert" title={error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+    <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
       <p>{error.message}</p>
+      <ErrorCode code={error.code} />
     </div>
   )
 }

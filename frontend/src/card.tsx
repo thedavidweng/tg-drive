@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
 
+import { useI18n } from "@/i18n"
+
 /** The labelled settings-style card the tab screens compose from. */
 export function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -45,4 +47,14 @@ export function Segmented<T extends string>({
       ))}
     </div>
   )
+}
+
+/**
+ * The service's error code under an error message: quiet, but plain text so
+ * keyboard and screen-reader users can read it out when reporting a problem.
+ */
+export function ErrorCode({ code }: { code?: string }) {
+  const { t } = useI18n()
+  if (!code) return null
+  return <span className="mt-1 block text-[11px] opacity-70">{t("error.code", { code })}</span>
 }

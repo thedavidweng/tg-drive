@@ -3,6 +3,7 @@ import { ArrowDownToLine, ArrowUpFromLine, RotateCcw, XCircle } from "lucide-rea
 
 import type { Backend, BackendError, Transfer } from "@/backend"
 import { isTerminalStage } from "@/backend"
+import { ErrorCode } from "@/card"
 import { Button } from "@/components/ui/button"
 import { formatDate, formatSize } from "@/format"
 import { useI18n, type Locale, type Translate } from "@/i18n"
@@ -82,8 +83,9 @@ export function TransfersScreen({ backend }: { backend: Backend }) {
   }
   if (list.state === "failed") {
     return (
-      <div role="alert" title={list.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{list.error.message}</p>
+        <ErrorCode code={list.error.code} />
       </div>
     )
   }
@@ -199,8 +201,9 @@ function TransferRow({
           {tr.items_failed ? ` · ${t("transfers.itemsFailed", { failed: tr.items_failed })}` : ""}
         </span>
         {tr.stage === "failed" && (
-          <span className="mt-0.5 block text-[11.5px] text-red" title={tr.error_code}>
+          <span className="mt-0.5 block text-[11.5px] text-red">
             {tr.error_message}
+            <ErrorCode code={tr.error_code} />
           </span>
         )}
         {!terminal && <TransferProgress tr={tr} t={t} />}

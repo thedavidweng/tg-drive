@@ -45,7 +45,7 @@ test("a setup error from the service shows in the form", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save and continue" }))
 
   const alert = await screen.findByRole("alert")
-  expect(alert.getAttribute("title")).toBe("ERR_CONFIG_INVALID")
+  expect(alert.textContent).toContain("Error code: ERR_CONFIG_INVALID")
   expect(screen.queryByRole("heading", { name: "Log in to Telegram" })).toBeNull()
 })
 
@@ -140,7 +140,7 @@ test("a rate limit shows how long to wait", async () => {
 
   const alert = await screen.findByRole("alert")
   expect(alert.textContent).toContain("Telegram rate-limited logins for this account. Try again in 23h 41m.")
-  expect(alert.getAttribute("title")).toBe("ERR_TELEGRAM_RATE_LIMITED")
+  expect(alert.textContent).toContain("Error code: ERR_TELEGRAM_RATE_LIMITED")
   // Back returns to the start of the login screen.
   fireEvent.click(screen.getByRole("button", { name: "Back" }))
   expect(await screen.findByRole("button", { name: "Send login code" })).toBeTruthy()
@@ -179,7 +179,7 @@ test("when the login status check fails, the app shows the error", async () => {
 
   const alert = await screen.findByRole("alert")
   expect(alert.textContent).toContain("database is locked")
-  expect(alert.getAttribute("title")).toBe("ERR_DB")
+  expect(alert.textContent).toContain("Error code: ERR_DB")
 })
 
 test("logging out returns to the login screen", async () => {

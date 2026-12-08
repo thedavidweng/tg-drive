@@ -18,6 +18,7 @@ import {
 } from "lucide-react"
 
 import type { Backend, BackendError, Entry, ScanOutcome, ShareLink, TreeNode } from "@/backend"
+import { ErrorCode } from "@/card"
 import { Button } from "@/components/ui/button"
 import { formatDate, formatSize } from "@/format"
 import { useI18n, type Translate } from "@/i18n"
@@ -394,8 +395,9 @@ function ListingCard({
   }
   if (listing.state === "failed") {
     return (
-      <div role="alert" title={listing.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{listing.error.message}</p>
+        <ErrorCode code={listing.error.code} />
       </div>
     )
   }
@@ -509,8 +511,9 @@ function TreeCard({
   }
   if (tree.state === "failed") {
     return (
-      <div role="alert" title={tree.error.code} className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
+      <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
         <p>{tree.error.message}</p>
+        <ErrorCode code={tree.error.code} />
       </div>
     )
   }

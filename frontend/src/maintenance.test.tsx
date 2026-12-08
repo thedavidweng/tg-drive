@@ -171,7 +171,7 @@ test("doctor renders each check as pass, warn, or fail", async () => {
   expect(row("Upload limit per file").textContent).toContain("2 GB")
 
   // The path-codec doctor renders beside the checks.
-  const codec = screen.getByRole("list", { name: "File-name check" })
+  const codec = screen.getByRole("list", { name: "Folder hashtag check" })
   expect(within(codec).getByText("Built-in test cases")).toBeTruthy()
   expect(within(codec).getAllByText("Pass").length).toBe(2)
 })
