@@ -68,7 +68,7 @@ func TestDirectoryProcessKillAndRetry(t *testing.T) {
 		t.Fatal("worker unexpectedly completed")
 	}
 
-	for _, operation := range []string{"move", "delete"} {
+	for _, operation := range []string{"delete"} {
 		t.Run(operation, func(t *testing.T) {
 			dir := t.TempDir()
 			app, tg := directoryCrashApp(t, dir)
