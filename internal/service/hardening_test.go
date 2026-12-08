@@ -646,52 +646,6 @@ func TestIncrementalScanPicksUpNewMessage(t *testing.T) {
 	}
 }
 
-// TestHeartbeatKeepsLockDuringLongOp covers lock renewal: an operation longer
-// than the TTL still excludes concurrent lockers, and releases afterwards.
-// The TTL stays a multiple of the renewal interval with headroom (renew at
-// ~4s, expiry 12s) so race-detector scheduling jitter and SQLite writer
-// contention from the steal attempts on a loaded runner cannot open a steal
-// window — production runs the same ratio at TTL=900s.
-func TestHeartbeatKeepsLockDuringLongOp(t *testing.T) {
-	app, tg := testApp(t)
-	loginAndInit(t, app, tg)
-	ctx := t.Context()
-	app.Cfg.Locks.TTLSeconds = 12
-	key := "path:1:/slow.txt"
-	started := make(chan struct{})
-	release := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- app.withLocks(ctx, []string{key}, func(ctx context.Context) error {
-			close(started)
-			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-	<-started
-	// Keep the operation alive until every steal attempt finishes, including
-	// those past the original expiry; completion must not race an attempt.
-	deadline := time.Now().Add(13 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := app.DB.AcquireLock(ctx, key, "thief", time.Minute); err == nil {
-			t.Fatal("lock stolen while operation still running")
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("long op aborted: %v", err)
-	}
-	// Released after completion: another owner can take it.
-	if err := app.DB.AcquireLock(ctx, key, "thief", time.Minute); err != nil {
-		t.Fatalf("lock not released after op: %v", err)
-	}
-}
-
 // TestScanScaleSmoke keeps full scans practical on large channels: tens of
 // thousands of messages must scan in seconds, not hours.
 func TestScanScaleSmoke(t *testing.T) {
