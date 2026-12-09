@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/thedavidweng/tg-drive/compare/v1.3.1...v1.3.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ui:** remove LLM UI smells ([#290](https://github.com/thedavidweng/tg-drive/issues/290)) ([2f37df1](https://github.com/thedavidweng/tg-drive/commit/2f37df139e263a3d4b63406754ae6a3e6fb8ddf4))
+
 ## [1.3.1](https://github.com/thedavidweng/tg-drive/compare/v1.3.0...v1.3.1) (2026-12-07)
 
 
