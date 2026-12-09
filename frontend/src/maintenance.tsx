@@ -13,7 +13,7 @@ import type {
   RepairItem,
   RepairOutcome,
 } from "@/backend"
-import { Card, Segmented } from "@/card"
+import { Card, ErrorCode, Segmented } from "@/card"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetButtons } from "@/sheet"
 import { useI18n, type Translate } from "@/i18n"
@@ -49,7 +49,7 @@ function FailedAlert({ error }: { error: BackendError }) {
   return (
     <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
       <p>{error.message}</p>
-      <p className="mt-1 font-mono text-[11.5px] opacity-80">{error.code}</p>
+      <ErrorCode code={error.code} />
     </div>
   )
 }
@@ -141,7 +141,7 @@ function AdoptCard({ backend }: { backend: Backend }) {
             {(outcome.items ?? []).length > 0 && (
               <ul
                 aria-label={t("maintenance.adoptItemsLabel")}
-                className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card-2"
+                className="-mx-3.5 divide-y divide-line-2 border-t border-line-2"
               >
                 {(outcome.items ?? []).map((item, i) => (
                   <AdoptItemRow key={`${item.message_id}-${i}`} item={item} />
@@ -318,7 +318,7 @@ function RepairCard({ backend }: { backend: Backend }) {
         {phase.state === "running" && phase.items.length > 0 && (
           <ul
             aria-label={t("maintenance.repairItemsLabel")}
-            className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card-2"
+            className="-mx-3.5 divide-y divide-line-2 border-t border-line-2"
           >
             {phase.items.map((item, i) => (
               <RepairEventRow key={i} item={item} />
@@ -412,7 +412,7 @@ function RepairResult({ outcome }: { outcome: RepairOutcome }) {
       {items && items.length > 0 && (
         <ul
           aria-label={t("maintenance.repairItemsLabel")}
-          className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card-2"
+          className="-mx-3.5 divide-y divide-line-2 border-t border-line-2"
         >
           {items.map((item) => (
             <li key={item.path} className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 text-[12.5px]">
@@ -501,14 +501,14 @@ function DiagnosticsCard({ backend }: { backend: Backend }) {
           <>
             <ul
               aria-label={t("maintenance.diagnosticsChecksLabel")}
-              className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card-2"
+              className="-mx-3.5 divide-y divide-line-2 border-t border-line-2"
             >
               {checks.map((check) => (
                 <DoctorCheckRow key={check.name} check={check} />
               ))}
               {phase.report.max_upload_bytes != null && (
                 <li className="flex min-h-9 items-center gap-3 px-3.5 py-1.5 text-[12.5px]">
-                  <span className="min-w-0 flex-1 font-mono text-[12px]">max_upload</span>
+                  <span className="min-w-0 flex-1">{t("channels.status.uploadLimit")}</span>
                   <span className="shrink-0 text-[11.5px] text-muted-foreground tabular-nums">
                     {formatSize(phase.report.max_upload_bytes, t)}
                   </span>
@@ -520,7 +520,7 @@ function DiagnosticsCard({ backend }: { backend: Backend }) {
             </p>
             <ul
               aria-label={t("maintenance.pathCodec")}
-              className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card-2"
+              className="-mx-3.5 divide-y divide-line-2 border-t border-line-2"
             >
               <PathCodecRow label={t("maintenance.fixedVectors")} status={phase.pathCodec.fixed_vectors} />
               <PathCodecRow label={t("maintenance.dbCheck")} status={phase.pathCodec.db_check} />

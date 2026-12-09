@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 
 import type { AuthPrompt, Backend, BackendError } from "@/backend"
+import { ErrorCode } from "@/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -24,7 +25,7 @@ export function ErrorAlert({ error }: { error: BackendError }) {
   return (
     <div role="alert" className="rounded-card border border-line bg-red-soft px-3.5 py-3 text-red">
       <p>{error.message}</p>
-      <p className="mt-1 font-mono text-[11.5px] opacity-80">{error.code}</p>
+      <ErrorCode code={error.code} />
     </div>
   )
 }
@@ -274,7 +275,7 @@ function LoginError({ error }: { error: BackendError }) {
     return (
       <div role="alert" className="rounded-card border border-line bg-amber-soft px-3.5 py-3 text-amber">
         <p>{t("auth.rateLimited", { wait: formatWait(wait, t) })}</p>
-        <p className="mt-1 font-mono text-[11.5px] opacity-80">{error.code}</p>
+        <ErrorCode code={error.code} />
       </div>
     )
   }

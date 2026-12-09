@@ -39,7 +39,7 @@ test("a failed listing shows the service error", async () => {
 
   const alert = await screen.findByRole("alert")
   expect(alert.textContent).toContain("no channel bound in this database")
-  expect(alert.textContent).toContain("ERR_CHANNEL_NOT_FOUND")
+  expect(alert.textContent).toContain("Error code: ERR_CHANNEL_NOT_FOUND")
 })
 
 test("an unknown system language falls back to English", async () => {
