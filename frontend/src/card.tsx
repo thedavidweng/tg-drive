@@ -56,5 +56,5 @@ export function Segmented<T extends string>({
 export function ErrorCode({ code }: { code?: string }) {
   const { t } = useI18n()
   if (!code) return null
-  return <span className="mt-1 block text-[11px] opacity-70">{t("error.code", { code })}</span>
+  return <span className="mt-1 block text-[11px]">{t("error.code", { code })}</span>
 }
