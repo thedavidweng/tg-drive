@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/thedavidweng/tg-drive/compare/v1.3.2...v1.3.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ui:** darken the light-theme red for error text contrast ([3cb4c2a](https://github.com/thedavidweng/tg-drive/commit/3cb4c2a60aabca5a89145077c47ba2051671567d))
+
 ## [1.3.2](https://github.com/thedavidweng/tg-drive/compare/v1.3.1...v1.3.2) (2026-12-09)
 
 
