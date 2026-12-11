@@ -30,7 +30,7 @@ type (
 
 func (a *App) UploadArchive(ctx context.Context, source, remote, recipientText string) (ArchiveResult, error) {
 	var result ArchiveResult
-	recipient, err := age.ParseX25519Recipient(recipientText)
+	recipient, err := age.ParseX25519Recipient(recipientText) //nolint:staticcheck // SA1019: archives accept X25519 recipients by contract (ADR 0060).
 	if err != nil {
 		return result, apperr.Wrap(apperr.ErrUsage, "parse age X25519 recipient", err)
 	}

@@ -14,7 +14,7 @@ func TestEncryptedArchiveReconstructsAndPublishesOnlyAfterValidation(t *testing.
 	a, tg := testApp(t)
 	loginAndInit(t, a, tg)
 	ctx := context.Background()
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestEncryptedArchiveReconstructsAndPublishesOnlyAfterValidation(t *testing.
 	if _, err := a.RestoreArchive(ctx, uploaded.Path, dest, identity); err == nil {
 		t.Fatal("existing destination accepted")
 	}
-	wrong, _ := age.GenerateX25519Identity()
+	wrong, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	failed := filepath.Join(t.TempDir(), "never-publish")
 	if _, err := a.RestoreArchive(ctx, uploaded.Path, failed, wrong); err == nil {
 		t.Fatal("wrong key accepted")
@@ -64,7 +64,7 @@ func TestEncryptedArchiveLateAuthenticationFailureRemovesStaging(t *testing.T) {
 	a, tg := testApp(t)
 	loginAndInit(t, a, tg)
 	ctx := context.Background()
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	if err != nil {
 		t.Fatal(err)
 	}
