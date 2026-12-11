@@ -13,7 +13,7 @@ import (
 )
 
 func TestArchiveRejectsSourceSymlink(t *testing.T) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	if err != nil {
 		t.Fatal(err)
 	}

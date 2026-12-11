@@ -14,7 +14,7 @@ import (
 )
 
 func TestArchiveRoundTripAndAuthentication(t *testing.T) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestArchiveRoundTripAndAuthentication(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(restored, "empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty directory=%v %v", info, err)
 	}
-	wrong, _ := age.GenerateX25519Identity()
+	wrong, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	tampered := append([]byte(nil), ciphertext...)
 	tampered[len(tampered)-1] ^= 1
 	for _, test := range []struct {
@@ -70,7 +70,7 @@ func TestArchiveRoundTripAndAuthentication(t *testing.T) {
 }
 
 func TestArchiveRejectsInvalidAuthenticatedPayload(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateX25519Identity() //nolint:staticcheck // SA1019: archives use X25519 identities by contract (ADR 0060).
 	hash, _, _ := digest(bytes.NewReader([]byte("a")))
 	for _, test := range []struct {
 		name    string
