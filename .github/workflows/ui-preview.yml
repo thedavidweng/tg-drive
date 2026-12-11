@@ -39,7 +39,7 @@ jobs:
       # Go, Node, and Bun at the versions pinned in mise.toml. The server
       # tag excludes the webview from the td-gui build, so unlike the gui
       # CI job this one needs no GTK/WebKitGTK.
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.9.14
           install_args: go node bun
@@ -84,7 +84,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: ui-preview
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.9.14
           install_args: node
