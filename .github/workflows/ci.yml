@@ -94,17 +94,16 @@ jobs:
       - name: Install make and NSIS
         if: runner.os == 'Windows'
         run: choco install make nsis --no-progress -y
-      - name: GUI check
-        run: make check-gui
-      - name: Build td-gui
-        run: make gui-build
-      - name: Package td-gui (dry run)
+      - name: Check, build and package td-gui (dry run)
         run: |
           case "${{ runner.os }}" in
-            Linux)   make gui-package-linux ;;
-            macOS)   make gui-package-darwin ;;
-            Windows) make gui-package-windows ;;
+            Linux)   package=gui-package-linux ;;
+            macOS)   package=gui-package-darwin ;;
+            Windows) package=gui-package-windows ;;
+            *)       echo "Unsupported runner OS" >&2; exit 1 ;;
           esac
+          # Shared phony prerequisites run once per GNU Make invocation.
+          make --jobs=1 check-gui gui-build "$package"
       - name: Verify Linux AppImage metadata and offline GUI startup
         if: runner.os == 'Linux'
         run: xvfb-run -a bash scripts/smoke-gui-appimage.sh dist/gui/*.AppImage
