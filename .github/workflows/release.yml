@@ -273,6 +273,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Build the headless Wails updater tool
+        env:
+          CGO_ENABLED: "0"
+          GOBIN: ${{ runner.temp }}/wails3-bin
+        run: go install -tags purego github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
       - name: Sign and upload update.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -288,10 +293,10 @@ jobs:
             -p "td-gui_${V}_linux_x86_64.AppImage" \
             -p "td-gui_${V}_linux_aarch64.AppImage"
           umask 077; printf '%s' "$WAILS_UPDATER_PRIVATE_KEY" > "$RUNNER_TEMP/updater.key"
-          W="go run github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0"
-          $W updater manifest -version "$V" -key "$RUNNER_TEMP/updater.key" \
+          wails="$RUNNER_TEMP/wails3-bin/wails3"
+          "$wails" updater manifest -version "$V" -key "$RUNNER_TEMP/updater.key" \
             -url-prefix "https://github.com/thedavidweng/tg-drive/releases/download/$TAG/" \
             -output update.json payloads
-          $W updater verify -manifest update.json -publickey cmd/td-gui/updater.pub -dir payloads
+          "$wails" updater verify -manifest update.json -publickey cmd/td-gui/updater.pub -dir payloads
           rm "$RUNNER_TEMP/updater.key"
           gh release upload "$TAG" update.json --clobber
