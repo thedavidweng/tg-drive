@@ -3,173 +3,16 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/thedavidweng/tg-drive/adapters/native/fileperm"
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
 	"github.com/thedavidweng/tg-drive/core/model"
-	"github.com/thedavidweng/tg-drive/core/telegram"
 	_ "modernc.org/sqlite"
 )
-
-const schemaSQL = `
-create table if not exists schema_version (
-  version integer primary key,
-  applied_at text not null
-);
-
-create table if not exists accounts (
-  id integer primary key,
-  tg_user_id text not null unique,
-  phone text,
-  display_name text,
-  created_at text not null,
-  updated_at text not null
-);
-
-create table if not exists channels (
-  id integer primary key,
-  account_id integer not null references accounts(id),
-  tg_channel_id text not null,
-  access_hash text,
-  title text not null,
-  username text,
-  invite_link text,
-  root_local_path text not null,
-  root_remote_path text not null default '/',
-  strategy text not null default 'single',
-  discussion_tg_channel_id text not null default '',
-  discussion_access_hash text not null default '',
-  discussion_title text not null default '',
-  created_at text not null,
-  updated_at text not null,
-  unique(account_id, tg_channel_id)
-);
-
-create table if not exists nodes (
-  id integer primary key,
-  channel_id integer not null references channels(id),
-  canonical_path text not null,
-  parent_path text,
-  display_name text not null,
-  type text not null check(type in ('dir', 'file')),
-  derived integer not null default 1,
-  ephemeral integer not null default 0,
-  created_at text not null,
-  updated_at text not null,
-  unique(channel_id, canonical_path)
-);
-
-create table if not exists files (
-  id integer primary key,
-  channel_id integer not null references channels(id),
-  node_id integer references nodes(id) on delete set null,
-  message_id integer,
-  manifest_message_id integer,
-  manifest_chat_tg_id text not null default '',
-  canonical_path text not null,
-  display_name text not null,
-  original_local_path text,
-  size integer,
-  content_hash text,
-  mime text,
-  caption_version integer not null default 1,
-  status text not null check(status in ('pending', 'active', 'deleted', 'superseded', 'missing', 'invalid', 'orphaned')),
-  uploaded_at text,
-  updated_at text not null
-);
-
-create table if not exists path_segment_slugs (
-  id integer primary key,
-  channel_id integer not null references channels(id),
-  parent_canonical_path text not null,
-  segment text not null,
-  slug text not null,
-  hash_len integer not null,
-  created_at text not null,
-  unique(channel_id, parent_canonical_path, segment),
-  unique(channel_id, parent_canonical_path, slug)
-);
-
-create table if not exists path_tags (
-  id integer primary key,
-  file_id integer not null references files(id) on delete cascade,
-  tag text not null,
-  depth integer not null,
-  unique(file_id, tag)
-);
-
-create table if not exists operation_locks (
-  key text primary key,
-  owner_token text not null,
-  acquired_at text not null,
-  expires_at text not null
-);
-
-create table if not exists scan_state (
-  id integer primary key,
-  channel_id integer not null references channels(id),
-  last_scanned_message_id integer,
-  last_full_scan_at text,
-  checkpoint_message_id integer,
-  full_scan_started_at text,
-  discussion_last_scanned_message_id integer,
-  updated_at text not null,
-  unique(channel_id)
-);
-
-create table if not exists scan_errors (
-  id integer primary key,
-  channel_id integer not null references channels(id),
-  message_id integer,
-  error_code text not null,
-  error_message text not null,
-  raw_excerpt text,
-  status text not null check(status in ('pending', 'resolved')),
-  first_seen_at text not null,
-  last_seen_at text not null,
-  resolved_at text,
-  unique(channel_id, message_id, error_code)
-);
-
-create table if not exists upload_progress (
-  key text primary key,
-  file_id integer not null references files(id) on delete cascade,
-  telegram_file_id integer not null default 0,
-  content_hash text,
-  part_size integer not null,
-  total_parts integer not null,
-  total_bytes integer not null,
-  confirmed_parts text not null,
-  confirmed_bytes integer not null default 0,
-  updated_at text not null
-);
-
-create unique index if not exists idx_files_active_path
-  on files(channel_id, canonical_path)
-  where status = 'active';
-
-create unique index if not exists idx_files_pending_path
-  on files(channel_id, canonical_path)
-  where status = 'pending';
-
-create unique index if not exists idx_files_channel_message
-  on files(channel_id, message_id)
-  where message_id is not null;
-
-create index if not exists idx_nodes_channel_parent on nodes(channel_id, parent_path);
-create index if not exists idx_nodes_channel_type on nodes(channel_id, type);
-create index if not exists idx_files_channel_status on files(channel_id, status);
-create index if not exists idx_files_channel_path on files(channel_id, canonical_path);
-create index if not exists idx_path_tags_tag on path_tags(tag);
-create index if not exists idx_scan_errors_status on scan_errors(channel_id, status);
-`
 
 // DB wraps SQLite with migrations and helpers.
 type DB struct {
@@ -183,7 +26,7 @@ type DB struct {
 // concurrent processes queue on busy_timeout instead of failing mid-transaction
 // on a deferred-to-write upgrade.
 func dsn(path string) string {
-	return path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	return path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)&_txlock=immediate"
 }
 
 // maxPoolConns caps the connection pool. A CLI rarely needs more than a
@@ -225,250 +68,9 @@ func Open(path string) (*DB, error) {
 	return d, nil
 }
 
-func (d *DB) init() error {
-	ctx := context.Background()
-	conn, err := d.sql.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = conn.Close() }()
-	// SQLite's generalized ALTER TABLE procedure requires FK enforcement
-	// off before BEGIN while replacing a referenced parent table. No other
-	// connection is exposed until migration and the integrity check finish.
-	if _, err := conn.ExecContext(ctx, `pragma foreign_keys=off`); err != nil {
-		return err
-	}
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	before, err := currentVersion(ctx, tx)
-	if err != nil {
-		return apperr.Wrap(apperr.ErrDB, "read schema version", err)
-	}
-	if err := applyMigrations(ctx, tx); err != nil {
-		return err
-	}
-	if before < migrations[len(migrations)-1].version {
-		if err := checkMigrationForeignKeys(ctx, tx); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	_, err = conn.ExecContext(ctx, `pragma foreign_keys=on`)
-	return err
-}
-
-func checkMigrationForeignKeys(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `pragma foreign_key_check`)
-	if err != nil {
-		return err
-	}
-	invalid := rows.Next()
-	checkErr := rows.Err()
-	_ = rows.Close()
-	if checkErr != nil {
-		return checkErr
-	}
-	if invalid {
-		return apperr.New(apperr.ErrDB, "migration would leave invalid foreign keys")
-	}
-	return nil
-}
-
-// migration is one versioned schema step. Each migration runs in a single
-// transaction together with its schema_version row, so a database can never
-// be left half-migrated.
-type migration struct {
-	version int
-	// stmts are executed in order. The baseline is idempotent (create if not
-	// exists) so fresh databases converge through the same steps.
-	stmts []string
-	// run handles migrations whose SQL depends on the shape left by a
-	// pre-release database with colliding version numbers.
-	run func(context.Context, *sql.Tx) error
-}
-
-// Pre-release the schema was squashed instead of accumulated. Some local
-// databases already recorded versions 2/3 for an earlier schema without
-// Transfers. Migration 4 repairs that collision while retaining their
-// indexed files and bindings (ADR 0039).
-var migrations = []migration{
-	{version: 1, stmts: []string{schemaSQL}},
-	{version: 2, stmts: []string{transfersSQL}},
-	// Old version-2 databases can lack transfers entirely.
-	{version: 3, stmts: []string{transfersSQL, transfersFailedItemsSQL}},
-	// Older version-3 databases skipped both Transfer migrations.
-	{version: 4, run: repairTransferSchema},
-	{version: 5, stmts: []string{directoryDeleteProgressSQL}},
-	{version: 6, stmts: []string{directoryMoveProgressSQL}},
-	{version: 7, stmts: []string{forumRootsSQL}},
-	{version: 8, stmts: []string{watchCheckpointsSQL}},
-}
-
-// repairTransferSchema converges both pre-Transfer and current v3 databases
-// without resetting their channel bindings or file index. It runs in the
-// same transaction as the new schema_version row.
-func repairTransferSchema(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, transfersSQL); err != nil {
-		return err
-	}
-	var hasTable int
-	if err := tx.QueryRowContext(ctx,
-		`select count(*) from sqlite_master where type='table' and name='transfers'`,
-	).Scan(&hasTable); err != nil {
-		return err
-	}
-	if hasTable == 0 {
-		return fmt.Errorf("transfer table missing after creation")
-	}
-	var hasFailedItems int
-	if err := tx.QueryRowContext(ctx,
-		`select count(*) from pragma_table_info('transfers') where name='items_failed'`,
-	).Scan(&hasFailedItems); err != nil {
-		return err
-	}
-	if hasFailedItems == 0 {
-		_, err := tx.ExecContext(ctx, transfersFailedItemsSQL)
-		return err
-	}
-	return nil
-}
-
-// currentVersion reports the highest applied schema version, 0 for a fresh
-// database. Runs inside the migration transaction.
-func currentVersion(ctx context.Context, tx *sql.Tx) (int, error) {
-	var hasTable int
-	if err := tx.QueryRowContext(ctx, `
-		select count(*) from sqlite_master where type='table' and name='schema_version'`).Scan(&hasTable); err != nil {
-		return 0, err
-	}
-	if hasTable == 0 {
-		return 0, nil
-	}
-	var v int
-	err := tx.QueryRowContext(ctx, `select coalesce(max(version),0) from schema_version`).Scan(&v)
-	return v, err
-}
-
-func applyMigrations(ctx context.Context, tx *sql.Tx) error {
-	current, err := currentVersion(ctx, tx)
-	if err != nil {
-		return apperr.Wrap(apperr.ErrDB, "read schema version", err)
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	for _, m := range migrations {
-		if m.version <= current {
-			continue
-		}
-		for _, stmt := range m.stmts {
-			if _, err := tx.ExecContext(ctx, stmt); err != nil {
-				return apperr.Wrap(apperr.ErrDB, fmt.Sprintf("apply migration %d", m.version), err)
-			}
-		}
-		if m.run != nil {
-			if err := m.run(ctx, tx); err != nil {
-				return apperr.Wrap(apperr.ErrDB, fmt.Sprintf("apply migration %d", m.version), err)
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `insert into schema_version(version, applied_at) values(?,?)`, m.version, now); err != nil {
-			return apperr.Wrap(apperr.ErrDB, "record schema version", err)
-		}
-	}
-	return nil
-}
-
 // Close closes the database.
 func (d *DB) Close() error {
 	return d.sql.Close()
-}
-
-var _ telegram.ResumableStore = (*DB)(nil)
-
-func joinInts(nums []int) string {
-	if len(nums) == 0 {
-		return ""
-	}
-	s := make([]string, len(nums))
-	for i, n := range nums {
-		s[i] = strconv.Itoa(n)
-	}
-	return strings.Join(s, ",")
-}
-
-func splitInts(s string) []int {
-	if s == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]int, 0, len(parts))
-	for _, p := range parts {
-		n, err := strconv.Atoi(strings.TrimSpace(p))
-		if err != nil {
-			continue
-		}
-		out = append(out, n)
-	}
-	return out
-}
-
-// fileRowIDFromKey extracts the files.id an upload-state key refers to. Keys
-// are "file:<row id>"; the file_id column is the foreign key to that row.
-func fileRowIDFromKey(key string) (int64, error) {
-	rest, ok := strings.CutPrefix(key, "file:")
-	if !ok {
-		return 0, apperr.Wrap(apperr.ErrDB, "save upload state", fmt.Errorf("upload state key %q is not file-anchored", key))
-	}
-	id, err := strconv.ParseInt(rest, 10, 64)
-	if err != nil || id <= 0 {
-		return 0, apperr.Wrap(apperr.ErrDB, "save upload state", fmt.Errorf("upload state key %q has no valid file row id", key))
-	}
-	return id, nil
-}
-
-// LoadUploadState loads resumable upload state.
-func (d *DB) LoadUploadState(ctx context.Context, key string) (*telegram.UploadState, error) {
-	var st telegram.UploadState
-	var confirmed string
-	err := d.sql.QueryRowContext(ctx, `
-		select telegram_file_id, content_hash, part_size, total_parts, total_bytes, confirmed_parts, confirmed_bytes, updated_at
-		from upload_progress where key=?`, key).Scan(
-		&st.FileID, &st.ContentHash, &st.PartSize, &st.TotalParts, &st.TotalBytes, &confirmed, &st.ConfirmedBytes, new(string),
-	)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	st.ConfirmedParts = splitInts(confirmed)
-	return &st, nil
-}
-
-// SaveUploadState persists resumable upload state.
-func (d *DB) SaveUploadState(ctx context.Context, key string, st *telegram.UploadState) error {
-	fileRowID, err := fileRowIDFromKey(key)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = d.sql.ExecContext(ctx, `
-		insert into upload_progress(key,file_id,telegram_file_id,content_hash,part_size,total_parts,total_bytes,confirmed_parts,confirmed_bytes,updated_at)
-		values(?,?,?,?,?,?,?,?,?,?)
-		on conflict(key) do update set file_id=excluded.file_id, telegram_file_id=excluded.telegram_file_id, content_hash=excluded.content_hash,
-			part_size=excluded.part_size, total_parts=excluded.total_parts, total_bytes=excluded.total_bytes,
-			confirmed_parts=excluded.confirmed_parts, confirmed_bytes=excluded.confirmed_bytes, updated_at=excluded.updated_at`,
-		key, fileRowID, st.FileID, st.ContentHash, st.PartSize, st.TotalParts, st.TotalBytes, joinInts(st.ConfirmedParts), st.ConfirmedBytes, now)
-	return err
-}
-
-// DeleteUploadState removes resumable upload state.
-func (d *DB) DeleteUploadState(ctx context.Context, key string) error {
-	_, err := d.sql.ExecContext(ctx, `delete from upload_progress where key=?`, key)
-	return err
 }
 
 // Raw returns underlying sql.DB.
@@ -492,68 +94,6 @@ func (d *DB) WithTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
-}
-
-// LockKey builds an operation lock key.
-func LockKey(channelID int64, canonicalPath string) string {
-	return fmt.Sprintf("path:%d:%s", channelID, canonicalPath)
-}
-
-// AcquireLock acquires the lock, re-entrant for the same owner, or takes over
-// a stale (expired) lock. Lock timestamps are RFC3339Nano UTC strings written
-// by this package; the comparisons below rely on that lexicographic ordering.
-// a stale (expired) lock. It is a single conditional write so two racing
-// processes cannot both observe a free lock: the loser gets the typed
-// operation-locked error rather than a raw database-busy failure.
-func (d *DB) AcquireLock(ctx context.Context, key, owner string, ttl time.Duration) error {
-	now := time.Now().UTC()
-	expires := now.Add(ttl)
-	res, err := d.sql.ExecContext(ctx, `
-		insert into operation_locks(key, owner_token, acquired_at, expires_at) values(?,?,?,?)
-		on conflict(key) do update set owner_token=excluded.owner_token, acquired_at=excluded.acquired_at, expires_at=excluded.expires_at
-		where operation_locks.owner_token = excluded.owner_token
-		   or operation_locks.expires_at < ?`,
-		key, owner, now.Format(time.RFC3339Nano), expires.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
-	if err != nil {
-		return apperr.Wrap(apperr.ErrDB, "acquire lock", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return apperr.New(apperr.ErrOperationLocked, "path is locked by another operation")
-	}
-	return nil
-}
-
-// RenewLock extends a held lock. It fails with the typed locked error when the
-// lock was lost (taken over after expiry), so long operations abort instead of
-// running unprotected.
-func (d *DB) RenewLock(ctx context.Context, key, owner string, ttl time.Duration) error {
-	expires := time.Now().UTC().Add(ttl).Format(time.RFC3339Nano)
-	res, err := d.sql.ExecContext(ctx, `update operation_locks set expires_at=? where key=? and owner_token=?`,
-		expires, key, owner)
-	if err != nil {
-		return apperr.Wrap(apperr.ErrDB, "renew lock", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return apperr.New(apperr.ErrOperationLocked, "operation lock was lost; aborting")
-	}
-	return nil
-}
-
-// ReleaseLock releases locks owned by owner.
-func (d *DB) ReleaseLock(ctx context.Context, key, owner string) error {
-	_, err := d.sql.ExecContext(ctx, `delete from operation_locks where key=? and owner_token=?`, key, owner)
-	return err
-}
-
-// LockHeld reports whether a live (unexpired) lock exists for key.
-func (d *DB) LockHeld(ctx context.Context, key string) (bool, error) {
-	var n int
-	err := d.sql.QueryRowContext(ctx, `select count(*) from operation_locks where key=? and expires_at > ?`,
-		key, time.Now().UTC().Format(time.RFC3339Nano)).Scan(&n)
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
 }
 
 // ActivePaths returns active and pending paths for conflict checks.
@@ -608,20 +148,6 @@ func (d *DB) LoadSlugMap(ctx context.Context, channelID model.ChannelID) (map[st
 	return out, rows.Err()
 }
 
-// DeleteUploadStateByFile removes resumable state belonging to one file row
-// (GC for superseded or abandoned uploads).
-func (d *DB) DeleteUploadStateByFile(ctx context.Context, fileID int64) error {
-	_, err := d.sql.ExecContext(ctx, `delete from upload_progress where file_id=?`, fileID)
-	return err
-}
-
-// CountUploadStates reports how many resumable-upload states are persisted.
-func (d *DB) CountUploadStates(ctx context.Context) (int, error) {
-	var n int
-	err := d.sql.QueryRowContext(ctx, `select count(*) from upload_progress`).Scan(&n)
-	return n, err
-}
-
 // RunDirectoryGC removes derived directory nodes without active descendants.
 // It runs as a single transaction: a GC interrupted halfway cannot leave the
 // node table diverging from the active file set.
@@ -666,9 +192,27 @@ func (d *DB) RunDirectoryGC(ctx context.Context, channelID int64) error {
 			return err
 		}
 		_ = fileRows.Close()
-		for _, p := range fsmodel.GCDirectories(dirs, files) {
+		remove := fsmodel.GCDirectories(dirs, files)
+		const chunkSize = 200
+		for start := 0; start < len(remove); start += chunkSize {
+			end := start + chunkSize
+			if end > len(remove) {
+				end = len(remove)
+			}
+			chunk := remove[start:end]
+			args := make([]any, 0, len(chunk)+1)
+			args = append(args, channelID)
+			var placeholders strings.Builder
+			placeholders.Grow(len(chunk) * 2)
+			for i, p := range chunk {
+				if i > 0 {
+					placeholders.WriteByte(',')
+				}
+				placeholders.WriteByte('?')
+				args = append(args, p)
+			}
 			if _, err := tx.ExecContext(ctx, `
-				delete from nodes where channel_id=? and canonical_path=? and derived=1`, channelID, p); err != nil {
+				delete from nodes where channel_id=? and derived=1 and canonical_path in (`+placeholders.String()+`)`, args...); err != nil {
 				return err
 			}
 		}
