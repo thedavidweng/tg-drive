@@ -77,8 +77,20 @@ func ParseAlbumReply(text string) (AlbumMeta, error) {
 		return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "missing td-album:v1")
 	}
 	out := AlbumMeta{}
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+	lineNumber := 0
+	for start := 0; start <= len(text); {
+		end := strings.IndexByte(text[start:], '\n')
+		lineEnd := len(text)
+		if end >= 0 {
+			lineEnd = start + end
+		}
+		line := strings.TrimSpace(text[start:lineEnd])
+		lineNumber++
+		if end < 0 {
+			start = len(text) + 1
+		} else {
+			start = lineEnd + 1
+		}
 		if line == "" || line == AlbumMagic {
 			continue
 		}
@@ -92,40 +104,38 @@ func ParseAlbumReply(text string) (AlbumMeta, error) {
 		}
 		idStr, rest, ok := strings.Cut(line, " ")
 		if !ok {
-			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, fmt.Sprintf("invalid album file line %d", i+1))
+			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, fmt.Sprintf("invalid album file line %d", lineNumber))
 		}
 		msgID, err := strconv.Atoi(idStr)
 		if err != nil || msgID <= 0 {
 			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "invalid album member id")
 		}
-		kvs := map[string]string{}
-		for _, kv := range kvRe.FindAllStringSubmatch(rest, -1) {
-			kvs[kv[1]] = kv[2]
-		}
-		p, okP := kvs["p"]
-		n, okN := kvs["n"]
-		if !okP || !okN {
+		kvs := parseCompactKVs(rest)
+		if !kvs.hasP || !kvs.hasN {
 			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "album member missing p or n")
 		}
-		cp, err := decodeB64(p)
+		cp, err := decodeB64(kvs.p)
 		if err != nil {
 			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "invalid album path")
 		}
-		dn, err := decodeB64(n)
+		dn, err := decodeB64(kvs.n)
 		if err != nil {
 			return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "invalid album name")
 		}
 		f := AlbumFile{MessageID: msgID, CanonicalPath: cp, DisplayName: dn}
-		if v, ok := kvs["s"]; ok {
-			_, _ = fmt.Sscanf(v, "%d", &f.Size)
+		if kvs.hasS {
+			f.Size = parseInt64Value(kvs.s)
 		}
-		if v, ok := kvs["h"]; ok && v != "-" {
-			f.Hash = v
+		if kvs.hasH && kvs.h != "-" {
+			f.Hash = kvs.h
 		}
-		if v, ok := kvs["m"]; ok && v != "-" {
-			f.MIME = v
+		if kvs.hasM && kvs.m != "-" {
+			f.MIME = kvs.m
 		}
 		out.Files = append(out.Files, f)
+		if start > len(text) {
+			break
+		}
 	}
 	if out.GroupedID == 0 || len(out.Files) == 0 {
 		return AlbumMeta{}, apperr.New(apperr.ErrManifestInvalid, "album manifest missing grouped id or files")

@@ -44,10 +44,10 @@ func (p *PathIndex) setDir(canonical string) {
 // markAncestorsInUse records that the ancestor directories of canonical have
 // active descendants.
 func (p *PathIndex) markAncestorsInUse(canonical string) {
-	for _, anc := range AncestorPaths(canonical) {
+	walkAncestorsNearest(canonical, func(anc string) {
 		p.setDir(anc)
 		p.dirsInUse[anc] = true
-	}
+	})
 }
 
 // AddFile records a file path and marks its ancestor directories in use.
@@ -75,10 +75,16 @@ func (p *PathIndex) HasDir(canonical string) bool {
 // (the caller supersedes or adopts it); directories always conflict.
 func (p *PathIndex) CheckConflict(dest string, allowReplaceFile bool) error {
 	dest = strings.TrimSuffix(dest, "/")
-	for _, anc := range AncestorPaths(dest) {
+	var ancestorErr error
+	walkAncestorsRootFirst(dest, func(anc string) bool {
 		if isDir, ok := p.entries[anc]; ok && !isDir {
-			return apperr.New(apperr.ErrPathAncestorIsFile, "ancestor path is a file: "+anc)
+			ancestorErr = apperr.New(apperr.ErrPathAncestorIsFile, "ancestor path is a file: "+anc)
+			return false
 		}
+		return true
+	})
+	if ancestorErr != nil {
+		return ancestorErr
 	}
 	if p.dirsInUse[dest] {
 		return apperr.New(apperr.ErrPathIsDirectory, "destination has active descendants: "+dest)
