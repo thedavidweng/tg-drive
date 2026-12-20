@@ -198,22 +198,31 @@ func (b *treeBuilder) addChild(parent string, node TreeNode) {
 	b.children[parent] = append(children, node)
 }
 
-func treeParent(path string) string {
+func splitTreePath(path string) (string, string) {
 	if path == "/" {
-		return ""
+		return "", ""
 	}
 	slash := strings.LastIndexByte(path, '/')
-	if slash <= 0 {
-		return "/"
+	parent := "/"
+	if slash > 0 {
+		parent = path[:slash]
 	}
-	return path[:slash]
+	return parent, path[slash+1:]
 }
 
-func treeBase(path string) string {
-	if path == "/" {
-		return ""
+func treeParentAndBase(path string) (string, string) {
+	slash := strings.LastIndexByte(path, '/')
+	if slash <= 0 {
+		return "/", ""
 	}
-	return path[strings.LastIndexByte(path, '/')+1:]
+	baseStart := 0
+	for i := slash - 1; i >= 0; i-- {
+		if path[i] == '/' {
+			baseStart = i + 1
+			break
+		}
+	}
+	return path[:slash], path[baseStart:slash]
 }
 
 func (b *treeBuilder) ensureDir(path, displayName string) {
@@ -223,10 +232,10 @@ func (b *treeBuilder) ensureDir(path, displayName string) {
 	if b.dirs[path] {
 		return
 	}
-	parent := treeParent(path)
-	b.ensureDir(parent, treeBase(parent))
+	parent, parentBase := treeParentAndBase(path)
+	b.ensureDir(parent, parentBase)
 	if displayName == "" {
-		displayName = treeBase(path)
+		_, displayName = splitTreePath(path)
 	}
 	b.dirs[path] = true
 	b.addChild(parent, TreeNode{Path: path, Name: displayName, Type: "dir"})
@@ -237,8 +246,8 @@ func (b *treeBuilder) addDir(path, displayName string) {
 }
 
 func (b *treeBuilder) addFile(path, displayName string) {
-	parent := treeParent(path)
-	b.ensureDir(parent, treeBase(parent))
+	parent, parentBase := treeParentAndBase(path)
+	b.ensureDir(parent, parentBase)
 	b.addChild(parent, TreeNode{Path: path, Name: displayName, Type: "file"})
 }
 
@@ -310,7 +319,7 @@ func (a *App) Tree(ctx context.Context, remotePath string, maxDepth int) ([]Tree
 		return nil
 	}
 	fileArgs := append([]any{ch.rowID}, rangeArgs...)
-	if err := scanRows(fmt.Sprintf(`select canonical_path, display_name from files where channel_id=? and status='active'%s`, pathRange), fileArgs, builder.addFile); err != nil {
+	if err := scanRows(fmt.Sprintf(`select canonical_path, display_name from files where channel_id=? and status='active'%s order by canonical_path`, pathRange), fileArgs, builder.addFile); err != nil {
 		return nil, err
 	}
 	dirArgs := append([]any{ch.rowID}, rangeArgs...)
