@@ -159,18 +159,19 @@ func cleanCanonicalShape(canonical string) bool {
 	if len(canonical) < 2 || canonical[0] != '/' || canonical[len(canonical)-1] == '/' {
 		return false
 	}
-	segStart := 1
-	for i := 1; i <= len(canonical); i++ {
-		if i != len(canonical) && canonical[i] != '/' {
-			continue
+	cur := canonical
+	for {
+		slash := strings.LastIndexByte(cur, '/')
+		if slash <= 0 {
+			seg := cur[1:]
+			return len(cur) > 1 && seg != "." && seg != ".."
 		}
-		seg := canonical[segStart:i]
+		seg := cur[slash+1:]
 		if seg == "" || seg == "." || seg == ".." {
 			return false
 		}
-		segStart = i + 1
+		cur = cur[:slash]
 	}
-	return true
 }
 
 func walkParent(canonical string, fast bool) (string, bool) {
