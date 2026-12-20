@@ -128,20 +128,21 @@ func AncestorPaths(canonical string) []string {
 	if canonical == "/" {
 		return nil
 	}
+	fast := cleanCanonicalShape(canonical)
 	depth := 0
-	for cur, ok := parentPrefix(canonical); ok && cur != "/"; {
+	for cur, ok := walkParent(canonical, fast); ok && cur != "/"; {
 		depth++
-		cur, ok = parentPrefix(cur)
+		cur, ok = walkParent(cur, fast)
 	}
 	if depth == 0 {
 		return nil
 	}
 	out := make([]string, depth)
 	i := depth - 1
-	for cur, ok := parentPrefix(canonical); ok && cur != "/"; {
+	for cur, ok := walkParent(canonical, fast); ok && cur != "/"; {
 		out[i] = cur
 		i--
-		cur, ok = parentPrefix(cur)
+		cur, ok = walkParent(cur, fast)
 	}
 	return out
 }
@@ -154,10 +155,37 @@ func parentPrefix(canonical string) (string, bool) {
 	return canonical[:slash], true
 }
 
+func cleanCanonicalShape(canonical string) bool {
+	if len(canonical) < 2 || canonical[0] != '/' || canonical[len(canonical)-1] == '/' {
+		return false
+	}
+	segStart := 1
+	for i := 1; i <= len(canonical); i++ {
+		if i != len(canonical) && canonical[i] != '/' {
+			continue
+		}
+		seg := canonical[segStart:i]
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		segStart = i + 1
+	}
+	return true
+}
+
+func walkParent(canonical string, fast bool) (string, bool) {
+	if fast {
+		return parentPrefix(canonical)
+	}
+	parent := ParentPath(canonical)
+	return parent, parent != ""
+}
+
 func walkAncestorsNearest(canonical string, fn func(string)) {
+	fast := cleanCanonicalShape(canonical)
 	cur := canonical
 	for {
-		parent, ok := parentPrefix(cur)
+		parent, ok := walkParent(cur, fast)
 		if !ok || parent == "/" {
 			return
 		}
@@ -167,11 +195,15 @@ func walkAncestorsNearest(canonical string, fn func(string)) {
 }
 
 func walkAncestorsRootFirst(canonical string, fn func(string) bool) bool {
-	parent, ok := parentPrefix(canonical)
+	return walkAncestorsRootFirstMode(canonical, cleanCanonicalShape(canonical), fn)
+}
+
+func walkAncestorsRootFirstMode(canonical string, fast bool, fn func(string) bool) bool {
+	parent, ok := walkParent(canonical, fast)
 	if !ok || parent == "/" {
 		return true
 	}
-	if !walkAncestorsRootFirst(parent, fn) {
+	if !walkAncestorsRootFirstMode(parent, fast, fn) {
 		return false
 	}
 	return fn(parent)
