@@ -5,10 +5,69 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"golang.org/x/text/unicode/norm"
 )
+
+func validateCanonicalSegment(seg string) error {
+	if seg == "" {
+		return apperr.New(apperr.ErrPathInvalid, "empty path segment")
+	}
+	if seg == "." || seg == ".." {
+		return apperr.New(apperr.ErrPathInvalid, "path segment cannot be . or ..")
+	}
+	return nil
+}
+
+func validateASCIIPath(s string) (bool, error) {
+	segStart := 1
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return false, nil
+		}
+		if c == '/' {
+			if err := validateCanonicalSegment(s[segStart:i]); err != nil {
+				return true, err
+			}
+			segStart = i + 1
+			continue
+		}
+		if c < 0x20 || c == 0x7f {
+			return true, apperr.New(apperr.ErrPathInvalid, "control characters not allowed")
+		}
+	}
+	return true, validateCanonicalSegment(s[segStart:])
+}
+
+func validateCanonicalPath(s string) error {
+	segStart := 1
+	for i := 1; i < len(s); {
+		if s[i] == '/' {
+			if err := validateCanonicalSegment(s[segStart:i]); err != nil {
+				return err
+			}
+			segStart = i + 1
+			i++
+			continue
+		}
+		if s[i] < utf8.RuneSelf {
+			if s[i] < 0x20 || s[i] == 0x7f {
+				return apperr.New(apperr.ErrPathInvalid, "control characters not allowed")
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsControl(r) {
+			return apperr.New(apperr.ErrPathInvalid, "control characters not allowed")
+		}
+		i += size
+	}
+	return validateCanonicalSegment(s[segStart:])
+}
 
 // NormalizeCanonicalPath normalizes a remote path per storage contract.
 func NormalizeCanonicalPath(raw string) (string, error) {
@@ -16,30 +75,22 @@ func NormalizeCanonicalPath(raw string) (string, error) {
 	if s == "" || s == "/" {
 		return "/", nil
 	}
-	s = strings.ReplaceAll(s, "\\", "/")
+	if strings.IndexByte(s, '\\') >= 0 {
+		s = strings.ReplaceAll(s, "\\", "/")
+	}
 	if !strings.HasPrefix(s, "/") {
 		s = "/" + s
 	}
-	s = norm.NFC.String(s)
-	parts := strings.Split(s, "/")
-	if parts[0] != "" {
-		return "", apperr.New(apperr.ErrPathInvalid, "path must start with /")
+	ascii, err := validateASCIIPath(s)
+	if err != nil {
+		return "", err
 	}
-	for i := 1; i < len(parts); i++ {
-		seg := parts[i]
-		if seg == "" {
-			return "", apperr.New(apperr.ErrPathInvalid, "empty path segment")
-		}
-		if seg == "." || seg == ".." {
-			return "", apperr.New(apperr.ErrPathInvalid, "path segment cannot be . or ..")
-		}
-		for _, r := range seg {
-			if unicode.IsControl(r) {
-				return "", apperr.New(apperr.ErrPathInvalid, "control characters not allowed")
-			}
+	if !ascii {
+		s = norm.NFC.String(s)
+		if err := validateCanonicalPath(s); err != nil {
+			return "", err
 		}
 	}
-	s = "/" + strings.Join(parts[1:], "/")
 	return s, nil
 }
 
@@ -77,13 +128,53 @@ func AncestorPaths(canonical string) []string {
 	if canonical == "/" {
 		return nil
 	}
-	var out []string
-	cur := ParentPath(canonical)
-	for cur != "" && cur != "/" {
-		out = append([]string{cur}, out...)
-		cur = ParentPath(cur)
+	depth := 0
+	for cur, ok := parentPrefix(canonical); ok && cur != "/"; {
+		depth++
+		cur, ok = parentPrefix(cur)
+	}
+	if depth == 0 {
+		return nil
+	}
+	out := make([]string, depth)
+	i := depth - 1
+	for cur, ok := parentPrefix(canonical); ok && cur != "/"; {
+		out[i] = cur
+		i--
+		cur, ok = parentPrefix(cur)
 	}
 	return out
+}
+
+func parentPrefix(canonical string) (string, bool) {
+	slash := strings.LastIndexByte(canonical, '/')
+	if slash <= 0 {
+		return "", false
+	}
+	return canonical[:slash], true
+}
+
+func walkAncestorsNearest(canonical string, fn func(string)) {
+	cur := canonical
+	for {
+		parent, ok := parentPrefix(cur)
+		if !ok || parent == "/" {
+			return
+		}
+		fn(parent)
+		cur = parent
+	}
+}
+
+func walkAncestorsRootFirst(canonical string, fn func(string) bool) bool {
+	parent, ok := parentPrefix(canonical)
+	if !ok || parent == "/" {
+		return true
+	}
+	if !walkAncestorsRootFirst(parent, fn) {
+		return false
+	}
+	return fn(parent)
 }
 
 // Segments returns path segments after leading slash.
@@ -166,9 +257,9 @@ func ConflictRenameCandidate(name string, n int) string {
 func DeriveDirectoryNodes(filePaths []string) map[string]string {
 	nodes := make(map[string]string)
 	for _, fp := range filePaths {
-		for _, anc := range AncestorPaths(fp) {
-			nodes[anc] = BaseName(anc)
-		}
+		walkAncestorsNearest(fp, func(anc string) {
+			nodes[anc] = anc[strings.LastIndexByte(anc, '/')+1:]
+		})
 	}
 	return nodes
 }
@@ -177,9 +268,9 @@ func DeriveDirectoryNodes(filePaths []string) map[string]string {
 func GCDirectories(dirs, activeFiles []string) []string {
 	activeSet := make(map[string]bool, len(activeFiles))
 	for _, f := range activeFiles {
-		for _, anc := range AncestorPaths(f) {
+		walkAncestorsNearest(f, func(anc string) {
 			activeSet[anc] = true
-		}
+		})
 	}
 	var remove []string
 	for _, d := range dirs {
