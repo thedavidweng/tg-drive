@@ -272,12 +272,15 @@ func TestPragmasOnEveryPooledConnection(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			errs[i] = d.WithTx(ctx, func(tx *sql.Tx) error {
-				var fk, busy int
+				var fk, busy, synchronous int
 				var mode string
 				if err := tx.QueryRowContext(ctx, `pragma foreign_keys`).Scan(&fk); err != nil {
 					return err
 				}
 				if err := tx.QueryRowContext(ctx, `pragma busy_timeout`).Scan(&busy); err != nil {
+					return err
+				}
+				if err := tx.QueryRowContext(ctx, `pragma synchronous`).Scan(&synchronous); err != nil {
 					return err
 				}
 				if err := tx.QueryRowContext(ctx, `pragma journal_mode`).Scan(&mode); err != nil {
@@ -288,6 +291,9 @@ func TestPragmasOnEveryPooledConnection(t *testing.T) {
 				}
 				if busy != 5000 {
 					t.Errorf("connection %d: busy_timeout = %d, want 5000", i, busy)
+				}
+				if synchronous != 1 {
+					t.Errorf("connection %d: synchronous = %d, want 1", i, synchronous)
 				}
 				if mode != "wal" {
 					t.Errorf("connection %d: journal_mode = %q, want wal", i, mode)
