@@ -108,10 +108,12 @@ func (tr *tracker) progress(p service.Progress) {
 	}
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	if tracksBytes && changed {
+	if tracksBytes {
 		tr.t.BytesDone = tr.bytesDone.Load()
 		tr.t.BytesTotal = tr.bytesTotal.Load()
-		tr.throttledWriteLocked()
+		if changed {
+			tr.throttledWriteLocked()
+		}
 	}
 	if p.Part != nil && tr.m.opts.Observer.OnPart != nil {
 		tr.m.opts.Observer.OnPart(tr.t, p)
