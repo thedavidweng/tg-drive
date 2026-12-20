@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.4](https://github.com/thedavidweng/tg-drive/compare/v1.3.3...v1.3.4) (2026-12-20)
+
+
+### Performance
+
+* decompose and batch sqlitestore writes ([#318](https://github.com/thedavidweng/tg-drive/issues/318)) ([ef83051](https://github.com/thedavidweng/tg-drive/commit/ef8305128832d4c3601d88dce440673f53e03f1e))
+
+
+### Refactoring
+
+* decompose transfer manager ([#319](https://github.com/thedavidweng/tg-drive/issues/319)) ([d726367](https://github.com/thedavidweng/tg-drive/commit/d726367a7deb262b794a3c4649c7cfe54a4ee01b))
+
 ## [1.3.3](https://github.com/thedavidweng/tg-drive/compare/v1.3.2...v1.3.3) (2026-12-10)
 
 
