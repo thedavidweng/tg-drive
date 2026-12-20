@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/thedavidweng/tg-drive/adapters/native/sqlitestore"
+	"github.com/thedavidweng/tg-drive/core/fsmodel"
 	"github.com/thedavidweng/tg-drive/core/telegram"
 	"github.com/thedavidweng/tg-drive/core/telegram/fake"
 	"github.com/thedavidweng/tg-drive/internal/config"
@@ -88,6 +89,34 @@ func BenchmarkTree(b *testing.B) {
 		}
 		if len(nodes) != 200 {
 			b.Fatalf("nodes = %d", len(nodes))
+		}
+	}
+}
+
+func moveBenchmarkActivePaths() []fsmodel.ActivePath {
+	active := make([]fsmodel.ActivePath, 0, 5201)
+	active = append(active, fsmodel.ActivePath{Canonical: "/src", IsDir: true})
+	for i := 0; i < 200; i++ {
+		active = append(active, fsmodel.ActivePath{Canonical: fmt.Sprintf("/src/file%04d.txt", i)})
+	}
+	for i := 0; i < 5000; i++ {
+		active = append(active, fsmodel.ActivePath{Canonical: fmt.Sprintf("/other/file%04d.txt", i)})
+	}
+	return active
+}
+
+func BenchmarkMoveDirectoryConflictCheck(b *testing.B) {
+	active := moveBenchmarkActivePaths()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		scan := scanDirectoryMove("/src", "/dst", active)
+		destinations, err := scan.destinations("/src", "/dst")
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(destinations) != 200 {
+			b.Fatalf("destinations = %d", len(destinations))
 		}
 	}
 }
