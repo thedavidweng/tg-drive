@@ -29,7 +29,7 @@ jobs:
         run: go mod download
       - name: Verify go.mod
         run: make mod-tidy-check
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.9.14
           install_args: gofumpt
@@ -82,7 +82,7 @@ jobs:
       # Go and Bun at the versions pinned in mise.toml. The wails3 CLI
       # comes from make gui-tools (pinned in the Makefile); mise's go backend
       # drops the leading v when it runs go install, which fails on Ubuntu.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.9.14
           install_args: go bun
