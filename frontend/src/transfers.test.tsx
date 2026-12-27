@@ -185,6 +185,7 @@ test("the tab is translated", async () => {
   fireEvent.click(tab)
 
   const history = await screen.findByRole("list", { name: "已完成的传输" })
-  expect(within(history).getByText("已完成")).toBeTruthy()
+  // A completed transfer wears no stage pill; the kind label is still translated.
+  expect(within(history).queryByText("已完成")).toBeNull()
   expect(history.textContent).toContain("上传")
 })
