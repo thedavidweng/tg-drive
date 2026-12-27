@@ -82,7 +82,6 @@ export const zhCN: Record<MessageKey, string> = {
   "channels.none": "无云盘",
   "channels.empty": "尚未绑定云盘。",
   "channels.sheetTitle": "云盘",
-  "channels.active": "当前",
   "channels.switchTo": "切换到 {title}",
   "channels.status": "频道状态",
   "channels.status.discussion": "讨论组",

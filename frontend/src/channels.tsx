@@ -230,9 +230,6 @@ function ChannelsSheet({
                   <span aria-current="true" className="min-w-0 flex-1 truncate text-[13px] font-medium">
                     {driveTitle(ch)}
                   </span>
-                  <span className="shrink-0 rounded-full bg-pill px-2 py-0.5 text-[11px] text-fg-2">
-                    {t("channels.active")}
-                  </span>
                 </>
               ) : (
                 <button

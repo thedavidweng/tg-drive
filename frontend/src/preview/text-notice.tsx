@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 
+import { BusyLabel } from "@/card"
 import { Button } from "@/components/ui/button"
 import { formatSize } from "@/format"
 import { useI18n } from "@/i18n"
@@ -20,7 +21,7 @@ export function PartialNotice({ chunks, size }: { chunks: Extract<TextChunks, { 
     >
       <span>{t("preview.text.partial", { loaded: formatSize(chunks.loaded, t), size: formatSize(size, t) })}</span>
       <Button size="sm" variant="outline" disabled={chunks.loadingMore} onClick={chunks.loadMore}>
-        {chunks.loadingMore ? t("preview.text.loadingMore") : t("preview.text.loadMore")}
+        <BusyLabel busy={chunks.loadingMore} idle={t("preview.text.loadMore")} running={t("preview.text.loadingMore")} />
       </Button>
     </div>
   )

@@ -157,10 +157,19 @@ const scenes = [
       const surface = await openDocumentPreview(page, "archive.zip")
       await surface.getByText("No preview is available for this file type.").waitFor()
       await surface.getByRole("button", { name: "Download", exact: true }).first().click()
+      // The preview closes before the Download sheet opens (one modal at a
+      // time); reopen it afterwards so the capture shows the fallback.
       const sheet = page.getByRole("dialog", { name: "Download", exact: true })
       await sheet.waitFor()
+      await surface.waitFor({ state: "detached" })
       await sheet.getByRole("button", { name: "Cancel", exact: true }).click()
       await sheet.waitFor({ state: "detached" })
+      await page
+        .getByRole("list", { name: "Files in /Documents" })
+        .getByRole("button", { name: "archive.zip", exact: true })
+        .click()
+      const reopened = page.getByRole("dialog", { name: "archive.zip", exact: true })
+      await reopened.getByText("No preview is available for this file type.").waitFor()
     },
   },
   // The channel switcher: the sheet lists the bound drives and the active

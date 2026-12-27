@@ -71,8 +71,7 @@ test("the switcher sheet shows the active channel's status", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Drives" })
 
   // The active channel is marked, the other is a switch action.
-  const driveRow = within(dialog).getByText("Drive").closest("li")!
-  expect(driveRow.textContent).toContain("Active")
+  expect(within(dialog).getByText("Drive").getAttribute("aria-current")).toBe("true")
   expect(within(dialog).getByRole("button", { name: "Switch to Archive" })).toBeTruthy()
 
   // Status: discussion group, upload limit, freshness, file count.

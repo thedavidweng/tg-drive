@@ -250,13 +250,14 @@ function kindLabel(tr: Transfer, t: Translate): string {
   return t(key)
 }
 
+// Completed is the normal end of a transfer, so it wears no pill; the
+// finished time under the row already says it is done.
 function StagePill({ stage, t }: { stage: string; t: Translate }) {
+  if (stage === "completed") return null
   const tone = isTerminalStage(stage)
-    ? stage === "completed"
-      ? "bg-green-soft text-green"
-      : stage === "failed"
-        ? "bg-red-soft text-red"
-        : "bg-pill text-muted-foreground"
+    ? stage === "failed"
+      ? "bg-red-soft text-red"
+      : "bg-pill text-muted-foreground"
     : stage === "queued"
       ? "bg-pill text-muted-foreground"
       : "bg-seg-track text-fg"

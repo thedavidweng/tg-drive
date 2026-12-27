@@ -58,3 +58,21 @@ export function ErrorCode({ code }: { code?: string }) {
   if (!code) return null
   return <span className="mt-1 block text-[11px]">{t("error.code", { code })}</span>
 }
+
+/**
+ * A button label that changes while work runs without resizing the button:
+ * both labels share one grid cell, so the wider one sets the width, and
+ * only the current one is visible and named.
+ */
+export function BusyLabel({ busy, idle, running }: { busy: boolean; idle: string; running: string }) {
+  return (
+    <span className="inline-grid">
+      <span aria-hidden={busy} className={`col-start-1 row-start-1 ${busy ? "invisible" : ""}`}>
+        {idle}
+      </span>
+      <span aria-hidden={!busy} className={`col-start-1 row-start-1 ${busy ? "" : "invisible"}`}>
+        {running}
+      </span>
+    </span>
+  )
+}

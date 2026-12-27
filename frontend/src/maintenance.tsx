@@ -13,7 +13,7 @@ import type {
   RepairItem,
   RepairOutcome,
 } from "@/backend"
-import { Card, ErrorCode, Segmented } from "@/card"
+import { BusyLabel, Card, ErrorCode, Segmented } from "@/card"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetButtons } from "@/sheet"
 import { useI18n, type Translate } from "@/i18n"
@@ -120,7 +120,7 @@ function AdoptCard({ backend }: { backend: Backend }) {
         <Checkbox label={t("maintenance.rewriteCaptions")} checked={rewriteCaptions} onChange={setRewriteCaptions} />
         <div className="flex items-center gap-1.5 pt-1">
           <Button variant="outline" size="sm" onClick={preview} disabled={busy}>
-            {phase.state === "previewing" ? t("maintenance.previewing") : t("maintenance.preview")}
+            <BusyLabel busy={phase.state === "previewing"} idle={t("maintenance.preview")} running={t("maintenance.previewing")} />
           </Button>
           <Button size="sm" onClick={() => setPhase({ state: "confirming" })} disabled={busy}>
             {t("maintenance.adoptRun")}
@@ -311,7 +311,7 @@ function RepairCard({ backend }: { backend: Backend }) {
             disabled={busy || (mode === "path" && path.trim() === "")}
           >
             <Wrench data-icon="inline-start" />
-            {busy ? t("maintenance.repairRunning") : t("maintenance.repairRun")}
+            <BusyLabel busy={busy} idle={t("maintenance.repairRun")} running={t("maintenance.repairRunning")} />
           </Button>
         </div>
         {phase.state === "failed" && <FailedAlert error={phase.error} />}
@@ -484,7 +484,11 @@ function DiagnosticsCard({ backend }: { backend: Backend }) {
         <div className="flex items-center gap-1.5">
           <Button size="sm" onClick={run} disabled={phase.state === "running"}>
             <Stethoscope data-icon="inline-start" />
-            {phase.state === "running" ? t("maintenance.diagnosticsRunning") : t("maintenance.diagnosticsRun")}
+            <BusyLabel
+              busy={phase.state === "running"}
+              idle={t("maintenance.diagnosticsRun")}
+              running={t("maintenance.diagnosticsRunning")}
+            />
           </Button>
           {phase.state === "done" && (
             <p role="status" className="px-1 text-[12px] text-muted-foreground">

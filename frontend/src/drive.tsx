@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { flushSync } from "react-dom"
 import {
   ChevronRight,
   Download,
@@ -141,10 +142,13 @@ export function DriveScreen({ backend, uploadsDisabled = false }: { backend: Bac
     }
   }
 
-  const downloadEntry = async (entry: Entry) => {
+  const downloadEntry = async (entry: Entry, fromPreview = false) => {
     try {
       const dir = await backend.transfers.pickDirectory()
       if (!dir) return
+      // One modal at a time: a download started from the preview closes the
+      // preview (focus returns to the file's row) before its sheet opens.
+      if (fromPreview) flushSync(() => setPreviewing(null))
       setSheet({ kind: "download", entry, destDir: dir })
     } catch (error) {
       setTransferNote({ state: "failed", error: error as BackendError })
@@ -259,13 +263,12 @@ export function DriveScreen({ backend, uploadsDisabled = false }: { backend: Bac
         <TreeCard backend={backend} path={path} reloadNonce={reloadNonce} />
       )}
 
-      {/* Before the sheets: a Download sheet opened from the preview stacks above it. */}
       {previewing && (
         <PreviewSurface
           key={previewing.path}
           backend={backend}
           entry={previewing}
-          onDownload={() => downloadEntry(previewing)}
+          onDownload={() => downloadEntry(previewing, true)}
           onClose={() => setPreviewing(null)}
         />
       )}
@@ -410,16 +413,21 @@ function ListingCard({
       className="divide-y divide-line-2 overflow-hidden rounded-card border border-line bg-card"
     >
       {listing.entries.map((e) => (
-        <li key={e.path} className="flex min-h-12 items-center gap-3 py-[7px] pr-3 pl-3.5">
+        <li
+          key={e.path}
+          className="relative flex min-h-12 items-center gap-3 py-[7px] pr-3 pl-3.5 transition-colors duration-150 ease-quiet hover:bg-pill-hover"
+        >
           {e.type === "dir" ? (
             <Folder aria-hidden className="size-[18px] shrink-0 text-primary" />
           ) : (
             <File aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />
           )}
+          {/* The name's button covers the whole row (its ::after), so the row
+              opens or previews from anywhere; the row actions sit above it. */}
           <button
             type="button"
             onClick={() => (e.type === "dir" ? onNavigate(e.path) : onPreview(e))}
-            className="min-w-0 flex-1 truncate rounded-control text-left font-medium tracking-[-.005em] hover:text-primary"
+            className="min-w-0 flex-1 truncate rounded-control text-left font-medium tracking-[-.005em] after:absolute after:inset-0 after:content-['']"
           >
             {e.name}
           </button>
@@ -433,7 +441,7 @@ function ListingCard({
             {formatDate(e.date, locale)}
           </span>
           {e.type === "file" && (
-            <span className="flex w-[138px] shrink-0 items-center gap-0.5">
+            <span className="relative flex w-[138px] shrink-0 items-center gap-0.5">
               <RowAction label={t("drive.preview")} onClick={() => onPreview(e)} icon={Eye} />
               <RowAction label={t("drive.download")} onClick={() => onDownload(e)} icon={Download} />
               <RowAction label={t("drive.rename")} onClick={() => onAction("move", e)} icon={Pencil} />
@@ -442,7 +450,7 @@ function ListingCard({
             </span>
           )}
           {e.type === "dir" && (
-            <span className="flex w-[138px] shrink-0 items-center gap-0.5">
+            <span className="relative flex w-[138px] shrink-0 items-center gap-0.5">
               <RowAction label={t("drive.download")} onClick={() => onDownload(e)} icon={Download} />
               <RowAction label={t("drive.rename")} onClick={() => onAction("move", e)} icon={Pencil} />
               <RowAction label={t("drive.delete")} onClick={() => onAction("delete", e)} icon={Trash2} />
