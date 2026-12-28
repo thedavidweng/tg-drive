@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 
 import { App } from "@/App"
 import type { Transfer } from "@/backend"
@@ -69,7 +69,11 @@ test("stage pills and progress bars update on the typed events", async () => {
   // A stage event re-pills the row and lands it in the history.
   act(() => backend.emitTransferStage({ ...t1, bytes_done: 2048, stage: "completed", finished_at: "2026-02-01T10:01:00Z" }))
   expect(screen.queryByRole("list", { name: "Active transfers" })).toBeNull()
-  expect(within(rowIn(historyList(), "/big.bin")).getByText("Completed")).toBeTruthy()
+  // Completed is the normal end: the row wears no stage pill and no retry.
+  const done = rowIn(historyList(), "/big.bin")
+  expect(within(done).queryByText("Completed")).toBeNull()
+  expect(within(done).queryByText("Uploading")).toBeNull()
+  expect(within(done).queryByRole("button", { name: "Retry /big.bin" })).toBeNull()
 })
 
 test("multi-item transfers count items, not bytes", async () => {
@@ -124,7 +128,11 @@ test("a failed transfer shows the plain-language reason, keeps the error code as
 
   fireEvent.click(within(row).getByRole("button", { name: "Retry /big.bin" }))
   // The memory backend retries to completion; the row shows the new run.
-  await screen.findByText("Completed")
+  await waitFor(() => {
+    const retried = rowIn(historyList(), "/big.bin")
+    expect(within(retried).queryByText("Failed")).toBeNull()
+    expect(within(retried).queryByRole("button", { name: "Retry /big.bin" })).toBeNull()
+  })
   expect(backend.retried).toEqual(["t1"])
 })
 
@@ -177,6 +185,7 @@ test("the tab is translated", async () => {
   fireEvent.click(tab)
 
   const history = await screen.findByRole("list", { name: "已完成的传输" })
-  expect(within(history).getByText("已完成")).toBeTruthy()
+  // A completed transfer wears no stage pill; the kind label is still translated.
+  expect(within(history).queryByText("已完成")).toBeNull()
   expect(history.textContent).toContain("上传")
 })

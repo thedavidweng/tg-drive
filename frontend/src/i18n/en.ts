@@ -81,7 +81,6 @@ export const en = {
   "channels.none": "No drive",
   "channels.empty": "No drive bound.",
   "channels.sheetTitle": "Drives",
-  "channels.active": "Active",
   "channels.switchTo": "Switch to {title}",
   "channels.status": "Channel status",
   "channels.status.discussion": "Discussion group",

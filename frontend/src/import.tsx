@@ -10,7 +10,7 @@ import type {
   ItemEvent,
 } from "@/backend"
 import { Button } from "@/components/ui/button"
-import { ErrorCode, Segmented } from "@/card"
+import { BusyLabel, ErrorCode, Segmented } from "@/card"
 import { Sheet, SheetButtons } from "@/sheet"
 import { useI18n, type Translate } from "@/i18n"
 
@@ -113,7 +113,7 @@ export function ImportScreen({ backend }: { backend: Backend }) {
           <div className="flex items-center gap-1.5 pt-1">
             <Button variant="outline" size="sm" onClick={preview} disabled={busy}>
               <FileInput data-icon="inline-start" />
-              {phase.state === "previewing" ? t("import.previewing") : t("import.preview")}
+              <BusyLabel busy={phase.state === "previewing"} idle={t("import.preview")} running={t("import.previewing")} />
             </Button>
             <Button size="sm" onClick={() => setPhase({ state: "confirming" })} disabled={busy}>
               <Download data-icon="inline-start" />

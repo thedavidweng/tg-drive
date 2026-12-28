@@ -197,7 +197,7 @@ test("an unsupported file shows the fallback with its details and Download", asy
   expect(within(dialog).queryByRole("img")).toBeNull()
 })
 
-test("a failed preview call keeps Download, and Download opens the download sheet above the preview", async () => {
+test("a failed preview call keeps Download, and Download closes the preview before the download sheet opens", async () => {
   const backend = backendWithPhoto()
   backend.failPreviewForTest("/photos/cat.png", {
     code: "ERR_TELEGRAM_RATE_LIMITED",
@@ -206,7 +206,9 @@ test("a failed preview call keeps Download, and Download opens the download shee
   })
   render(<App backend={backend} languages={["en"]} />)
   const list = await openPhotos()
-  fireEvent.click(within(list).getByRole("button", { name: "cat.png" }))
+  const opener = within(list).getByRole("button", { name: "cat.png" })
+  act(() => opener.focus())
+  fireEvent.click(opener)
   const dialog = await screen.findByRole("dialog", { name: "cat.png" })
 
   expect((await within(dialog).findByRole("alert")).textContent).toContain("telegram rate limited this account")
@@ -215,10 +217,10 @@ test("a failed preview call keeps Download, and Download opens the download shee
   fireEvent.click(download)
   const sheet = await screen.findByRole("dialog", { name: "Download" })
 
-  // Escape belongs to the topmost dialog: it closes the sheet, not the preview.
+  // One modal at a time: the preview closed before the sheet opened.
+  expect(screen.queryByRole("dialog", { name: "cat.png" })).toBeNull()
   await dismissDownloadSheet(sheet)
-  expect(screen.getByRole("dialog", { name: "cat.png" })).toBe(dialog)
-  expect(document.activeElement).toBe(download)
+  expect(document.activeElement).toBe(opener)
 })
 
 test("an image that fails to load falls back to file details and Download", async () => {
