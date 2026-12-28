@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.5](https://github.com/thedavidweng/tg-drive/compare/v1.3.4...v1.3.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ui:** remove default-state pills, nested sheet and label shifts ([b4ab99e](https://github.com/thedavidweng/tg-drive/commit/b4ab99e34d41071a9b9e594075950cdd27a942e1))
+
 ## [1.3.4](https://github.com/thedavidweng/tg-drive/compare/v1.3.3...v1.3.4) (2026-12-20)
 
 
