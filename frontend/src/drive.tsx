@@ -441,7 +441,7 @@ function ListingCard({
             {formatDate(e.date, locale)}
           </span>
           {e.type === "file" && (
-            <span className="relative flex w-[138px] shrink-0 items-center gap-0.5">
+            <span className="pointer-events-none relative flex w-[138px] shrink-0 items-center gap-0.5">
               <RowAction label={t("drive.preview")} onClick={() => onPreview(e)} icon={Eye} />
               <RowAction label={t("drive.download")} onClick={() => onDownload(e)} icon={Download} />
               <RowAction label={t("drive.rename")} onClick={() => onAction("move", e)} icon={Pencil} />
@@ -450,7 +450,7 @@ function ListingCard({
             </span>
           )}
           {e.type === "dir" && (
-            <span className="relative flex w-[138px] shrink-0 items-center gap-0.5">
+            <span className="pointer-events-none relative flex w-[138px] shrink-0 items-center gap-0.5">
               <RowAction label={t("drive.download")} onClick={() => onDownload(e)} icon={Download} />
               <RowAction label={t("drive.rename")} onClick={() => onAction("move", e)} icon={Pencil} />
               <RowAction label={t("drive.delete")} onClick={() => onAction("delete", e)} icon={Trash2} />
@@ -477,7 +477,7 @@ function RowAction({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid size-[26px] place-items-center rounded-[7px] text-ctl-fg transition-[background-color,color,scale] duration-150 ease-quiet hover:bg-pill-hover hover:text-fg active:scale-94"
+      className="pointer-events-auto grid size-[26px] place-items-center rounded-[7px] text-ctl-fg transition-[background-color,color,scale] duration-150 ease-quiet hover:bg-pill-hover hover:text-fg active:scale-94"
     >
       <Icon aria-hidden className="size-4" />
     </button>
