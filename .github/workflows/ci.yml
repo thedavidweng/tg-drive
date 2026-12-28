@@ -118,6 +118,8 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Reuse the test job's cache; never save a cross-target snapshot cache.
+    cache-mode: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,7 +127,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
       - name: Cross-platform build
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -134,3 +136,5 @@ jobs:
           # Parallel cross-builds OOM a 16 GiB runner (GOMEMLIMIT in
           # .goreleaser.yaml caps each build; this caps how many run).
           args: build --snapshot --clean --parallelism 2
+      - name: Verify snapshot binaries and Universal slices
+        run: python3 build/verify-snapshot.py dist
