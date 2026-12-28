@@ -83,4 +83,4 @@ fi
 """
 
 [tasks.gate]
-run = ["mise run check", "mise run lint ::: check-gui ::: lint-workflows ::: conventions"]
+run = ["python3 build/test-verify-snapshot.py", "mise run check", "mise run lint ::: check-gui ::: lint-workflows ::: conventions"]

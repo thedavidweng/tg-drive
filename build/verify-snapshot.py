@@ -17,6 +17,7 @@ def unpack(fmt, data, offset):
 
 
 def check_elf(data, machine):
+    require(len(data) >= 64, "truncated ELF64 header")
     require(data[:7] == b"\x7fELF\x02\x01\x01", "expected 64-bit little-endian ELF")
     kind, actual = unpack("<HH", data, 16)
     require(kind in (2, 3) and actual == machine, "incorrect ELF type or machine")
@@ -28,12 +29,13 @@ def check_pe(data, machine):
     require(offset >= 64 and data[offset:offset + 4] == b"PE\x00\x00", "expected PE header")
     actual, _, _, _, _, optional_size, flags = unpack("<HHIIIHH", data, offset + 4)
     require(actual == machine and flags & 2 and not flags & 0x2000, "incorrect PE machine or type")
-    require(optional_size >= 2 and offset + 24 + optional_size <= len(data), "truncated PE optional header")
+    require(optional_size >= 112 and offset + 24 + optional_size <= len(data), "truncated PE optional header")
     magic, = unpack("<H", data, offset + 24)
     require(magic == 0x20B, "expected PE32+ executable")
 
 
 def check_macho(data, cpu):
+    require(len(data) >= 32, "truncated Mach-O64 header")
     magic, actual, _, kind = unpack("<IIII", data, 0)
     require(magic == 0xFEEDFACF and actual == cpu and kind == 2, "incorrect 64-bit Mach-O executable")
 
