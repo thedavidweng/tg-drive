@@ -8,7 +8,7 @@ goreleaser = "2.17.0"
 node = "24.22.1"
 bun = "1.4.2"
 hk = "2.11.0"
-"aqua:jdx/jactionlint" = "2.6.0"
+"github:jdx/arbitre" = "3.2.0"
 zizmor = "1.31.1"
 
 [hooks]
@@ -46,7 +46,7 @@ run = "make gui-build"
 
 [tasks.lint-workflows]
 run = """
-jactionlint --profile default .github/workflows/*.yml
+arbitre --profile default .github/workflows/*.yml
 zizmor --no-online-audits .github/workflows
 """
 
@@ -83,4 +83,4 @@ fi
 """
 
 [tasks.gate]
-run = ["mise run check", "mise run lint ::: check-gui ::: lint-workflows ::: conventions"]
+run = ["python3 build/test-verify-snapshot.py", "mise run check", "mise run lint ::: check-gui ::: lint-workflows ::: conventions"]

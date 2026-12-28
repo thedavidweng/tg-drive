@@ -44,6 +44,8 @@ jobs:
           version: v2.15.0
       - name: Test macOS signing gate
         run: python3 build/darwin/test-signing.py
+      - name: Test snapshot header verifier
+        run: python3 build/test-verify-snapshot.py
       # The publish job's trust boundary over the untrusted ui-preview
       # artifact; tested here because this job checks out the PR's tree.
       - name: Test the ui-preview publish trust boundary
@@ -134,3 +136,5 @@ jobs:
           # Parallel cross-builds OOM a 16 GiB runner (GOMEMLIMIT in
           # .goreleaser.yaml caps each build; this caps how many run).
           args: build --snapshot --clean --parallelism 2
+      - name: Verify snapshot binaries and Universal slices
+        run: python3 build/verify-snapshot.py dist
