@@ -35,7 +35,7 @@ jobs:
       - id: changes
         uses: thedavidweng/.github/changes@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
         with:
-          full-paths: ^(build|scripts|assets|completions)/|^(Makefile|mise\.toml|go\.(mod|sum)|\.goreleaser\.yaml|frontend/(package\.json|bun\.lock))$
+          full-paths: _(windows|darwin|unix)(_test)?\.go$|^(build|scripts|assets|completions)/|^(Makefile|mise\.toml|go\.(mod|sum)|\.goreleaser\.yaml|frontend/(package\.json|bun\.lock))$
 
   test:
     needs: changes
