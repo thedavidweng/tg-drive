@@ -105,6 +105,24 @@ func waitForStage(t *testing.T, svc *gui.Services, id string, stages ...string) 
 	return gui.Transfer{}
 }
 
+// waitForLastStage returns the stage events of a Transfer once the last one is
+// want. The store changes before the event is sent, so waitForStage can return
+// first.
+func waitForLastStage(t *testing.T, rec *transferEvents, id, want string) []string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		seq := rec.stageSequence(id)
+		if len(seq) > 0 && seq[len(seq)-1] == want {
+			return seq
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stage sequence = %v, want it to end %s", seq, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // waitForRunningTransfers polls RunningTransfers until it reaches want, or
 // fails after a deadline.
 func waitForRunningTransfers(t *testing.T, svc *gui.Services, want int) {
@@ -195,7 +213,7 @@ func TestTransfersUploadEmitsTheStageAndProgressSequence(t *testing.T) {
 		t.Fatalf("completed transfer bytes = %d/%d, want %d/%d", done.BytesDone, done.BytesTotal, size, size)
 	}
 
-	seq := rec.stageSequence(ids[0])
+	seq := waitForLastStage(t, rec, ids[0], "completed")
 	if len(seq) < 2 || seq[0] != "queued" || seq[len(seq)-1] != "completed" {
 		t.Fatalf("stage sequence = %v, want queued ... completed", seq)
 	}
@@ -336,9 +354,7 @@ func TestTransfersCancelEndsARunningUpload(t *testing.T) {
 	if done.Stage != "cancelled" {
 		t.Fatalf("transfer ended %s, want cancelled", done.Stage)
 	}
-	if seq := rec.stageSequence(ids[0]); seq[len(seq)-1] != "cancelled" {
-		t.Fatalf("stage sequence = %v, want it to end cancelled", seq)
-	}
+	waitForLastStage(t, rec, ids[0], "cancelled")
 }
 
 func TestTransfersRetryRerunsAFailedUpload(t *testing.T) {
@@ -373,8 +389,8 @@ func TestTransfersRetryRerunsAFailedUpload(t *testing.T) {
 	}
 	// The retry resumes from the parts the failed run saved, so the
 	// Transfer keeps its ID through both runs.
-	seq := rec.stageSequence(ids[0])
-	if !slices.Contains(seq, "failed") || seq[len(seq)-1] != "completed" {
+	seq := waitForLastStage(t, rec, ids[0], "completed")
+	if !slices.Contains(seq, "failed") {
 		t.Fatalf("stage sequence = %v, want failed ... completed", seq)
 	}
 
@@ -470,6 +486,39 @@ func TestTransfersSyncSeesAndCancelsACLITransfer(t *testing.T) {
 	if tr.FrontEnd != "cli" {
 		t.Fatalf("cancelled transfer front_end = %q, want cli", tr.FrontEnd)
 	}
+}
+
+// List can read a new stage before the event for it is sent. The event must
+// still follow: the tray menu learns the stage only from events.
+func TestTransfersListDoesNotSwallowAStageEvent(t *testing.T) {
+	seedDrive(t, nil)
+	t.Setenv("TD_FAKE_PART_SIZE", "1048576")
+	t.Setenv("TD_FAKE_TRANSFER_DELAY", "50ms")
+	svc := openGUI(t)
+	rec := &transferEvents{}
+	svc.SetTransferEmitter(rec.emit)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	cli, closeCLI, err := service.Open(service.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeCLI()
+	handle, err := transfer.New(cli, transfer.Options{FrontEnd: transfer.FrontEndCLI}).SubmitUpload(ctx, transfer.Upload{
+		Source: bigFile(t, "cli.bin", 12*1024*1024), Dest: "/cli.bin", Policy: service.ConflictFail,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForStage(t, svc, handle.ID(), "uploading")
+	if _, err := handle.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	waitForStage(t, svc, handle.ID(), "completed")
+
+	svc.StartSync(ctx, 10*time.Millisecond)
+	waitForLastStage(t, rec, handle.ID(), "completed")
 }
 
 func TestTransfersClearFinishedRemovesHistory(t *testing.T) {
