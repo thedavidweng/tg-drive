@@ -112,7 +112,11 @@ func (t *Transfers) List(ctx context.Context) (*TransferList, error) {
 	t.mu.Lock()
 	for _, tr := range list {
 		dto := transferDTO(tr)
-		t.seen[dto.ID] = dto
+		// Only a Transfer not seen before sets the baseline. To overwrite a
+		// known one would hide its change from note, which then sends no event.
+		if _, known := t.seen[dto.ID]; !known {
+			t.seen[dto.ID] = dto
+		}
 		if tr.Stage.Terminal() {
 			out.History = append(out.History, dto)
 		} else {
