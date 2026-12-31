@@ -51,9 +51,7 @@ jobs:
       - name: Test the ui-preview publish trust boundary
         run: node --test ui-preview/publish.test.mjs
       - name: Test
-        run: go test -coverprofile=coverage.out ./...
-      - name: Race test
-        run: make test-race
+        run: go test -race -coverprofile=coverage.out ./...
       - name: Build
         run: make build
       - name: Upload coverage
