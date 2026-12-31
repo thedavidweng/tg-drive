@@ -55,15 +55,18 @@ needed for private repos.
 
 ## Workflows
 
-- `.github/workflows/ci.yml` runs three jobs:
-  - `test` (25m): tidy, fmt, vet, lint, unit tests, race, `make build`, coverage
-  - `gui` (45m, matrix of ubuntu/macos/windows): `make check-gui`,
+- `.github/workflows/ci.yml` has a fast lane for pull requests and a full lane
+  that runs every night. A pull request that changes only documentation or
+  comments runs neither. One that changes packaging, tools or dependencies runs
+  both. A failed nightly run opens a `ready-for-agent` issue.
+  - `test` (fast): tidy, fmt, vet, lint, race tests, `make build`, coverage
+  - `gui-check` (fast, Ubuntu): `make check-gui`
+  - `gui` (full, matrix of ubuntu/macos/windows): `make check-gui`,
     `make gui-build`, and a packaging dry run — `make gui-package-<os>` with
     the placeholder version 0.0.0, uploaded as a workflow artifact. Ubuntu
     22.04 also runs the AppImage permission, metadata, offline non-root, and
-    visible-window smoke check. This verifies the release packaging scripts on
-    pull requests (see "Desktop GUI" below).
-  - `snapshot` (30m): `goreleaser build --snapshot --clean` on its own runner
+    visible-window smoke check. See "Desktop GUI" below.
+  - `snapshot` (full): `goreleaser build --snapshot --clean` on its own runner
 - `.github/workflows/release-please.yml` manages release PRs, tags, and
   releases, then dispatches packaging.
 - `.github/workflows/release.yml` runs on `v*` tags or when dispatched with
