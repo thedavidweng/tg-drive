@@ -581,7 +581,8 @@ func joinRemote(dir, name string) string {
 	if dir == "" || dir == "/" {
 		return "/" + name
 	}
-	return strings.TrimRight(dir, "/") + "/" + name
+	base := strings.TrimRight(dir, "/")
+	return base + "/" + name
 }
 
 // remoteDir is dir with directory intent: exactly one trailing slash,
