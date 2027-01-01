@@ -157,8 +157,9 @@ The CI `gui` job runs the same targets natively on Ubuntu, macOS, and
 Windows. On Ubuntu 22.04 it first installs `libgtk-3-dev`,
 `libwebkit2gtk-4.1-dev`, and `zsync`; on Windows it installs `make` and `nsis`
 via Chocolatey (the runners ship Git Bash but no make). Tools come from
-`mise-action` at the pinned versions. The job is informational, not a
-required check.
+`mise-action` at the pinned versions. `CI Gate` is a required check and
+includes this job, so a failure blocks the merge. A pull request runs the job
+only if it changes files that need the full run.
 
 ### GUI packaging
 
