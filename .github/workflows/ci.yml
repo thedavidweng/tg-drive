@@ -224,7 +224,7 @@ jobs:
       contents: write # Push the branch.
       actions: write # Read the failed logs and start CI on the branch.
       issues: write # Comment on the failure issue.
-    uses: thedavidweng/ci-repair-action/.github/workflows/repair.yml@bbd0c33e60354d882716f694626e2f7ff4869c6b # v1.1.0
+    uses: thedavidweng/free-agent-action/.github/workflows/repair.yml@43a85d2212c05640a5ef671218b5a3064771a578 # v2.0.0
     with:
       verify-workflow: ci.yml
       issue-title: "Full run fails: ${{ github.workflow }}"
