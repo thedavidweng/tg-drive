@@ -576,7 +576,7 @@ func (t *Transfers) syncFromIndex(ctx context.Context) {
 	}
 }
 
-// joinRemote joins a remote directory and a file or directory name.
+// joinRemote joins a remote directory and the name of a file or directory.
 func joinRemote(dir, name string) string {
 	if dir == "" || dir == "/" {
 		return "/" + name
