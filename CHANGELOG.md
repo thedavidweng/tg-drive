@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.7](https://github.com/thedavidweng/tg-drive/compare/v1.3.6...v1.3.7) (2027-01-01)
+
+
+### Documentation
+
+* say that the gui job blocks a merge ([#343](https://github.com/thedavidweng/tg-drive/issues/343)) ([adc8710](https://github.com/thedavidweng/tg-drive/commit/adc8710ed4b427aa8329b05ca4f311a1e1ae47f0))
+
 ## [1.3.6](https://github.com/thedavidweng/tg-drive/compare/v1.3.5...v1.3.6) (2026-12-31)
 
 
