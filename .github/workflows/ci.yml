@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: changes
-        uses: thedavidweng/.github/changes@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+        uses: thedavidweng/.github/changes@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
         with:
           full-paths: _(windows|darwin|unix)(_test)?\.go$|^(build|scripts|assets|completions)/|^(Makefile|mise\.toml|go\.(mod|sum)|\.goreleaser\.yaml|frontend/(package\.json|bun\.lock))$
 
@@ -50,7 +50,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
       - name: Download modules
         run: go mod download
       - name: Verify go.mod
@@ -100,7 +100,7 @@ jobs:
         with:
           version: 2026.9.14
           install_args: go bun
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
       - name: Install GTK3 and WebKitGTK 4.1
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - run: make check-gui
@@ -133,7 +133,7 @@ jobs:
         with:
           version: 2026.9.14
           install_args: go bun
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
       - name: Install GTK3 and WebKitGTK 4.1
         if: runner.os == 'Linux'
         run: |
@@ -176,7 +176,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: thedavidweng/.github/go-cache@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/go-cache@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
       - name: Cross-platform build
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -188,6 +188,21 @@ jobs:
       - name: Verify snapshot binaries and Universal slices
         run: python3 build/verify-snapshot.py dist
 
+  # The one required check for branch protection.
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs: [changes, test, gui-check, gui, snapshot]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Require every job that ran to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+
   report:
     needs: [changes, test, gui-check, gui, snapshot]
     if: ${{ always() && github.event_name == 'schedule' }}
@@ -197,6 +212,6 @@ jobs:
       actions: read # Find the last scheduled run that passed.
       issues: write # Open and close the failure issue.
     steps:
-      - uses: thedavidweng/.github/full-run-report@205dc855d06e1dde491eb50989986c2417e95ca9 # v1.3.0
+      - uses: thedavidweng/.github/full-run-report@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
         with:
           needs: ${{ toJSON(needs) }}
