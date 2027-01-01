@@ -215,3 +215,16 @@ jobs:
       - uses: thedavidweng/.github/full-run-report@d6fb41291df3bed93a6510b3a612c58a04730caf # v1.3.2
         with:
           needs: ${{ toJSON(needs) }}
+
+  # Proposes a fix on a branch. It never merges.
+  repair:
+    needs: [changes, test, gui-check, gui, snapshot, report]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: write # Push the branch.
+      actions: write # Read the failed logs and start CI on the branch.
+      issues: write # Comment on the failure issue.
+    uses: thedavidweng/ci-repair-action/.github/workflows/repair.yml@bbd0c33e60354d882716f694626e2f7ff4869c6b # v1.1.0
+    with:
+      verify-workflow: ci.yml
+      issue-title: "Full run fails: ${{ github.workflow }}"
