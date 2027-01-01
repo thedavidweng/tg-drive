@@ -1,0 +1,72 @@
+name: Label issues
+
+# A free model chooses the label for a new issue. The second job accepts nothing
+# but the labels in its list.
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The number of an issue to label.
+        required: true
+
+permissions: {}
+
+env:
+  ISSUE: ${{ github.event.issue.number || inputs.issue }}
+
+jobs:
+  choose:
+    name: Choose a label
+    if: ${{ !github.event.issue.user || github.event.issue.user.type != 'Bot' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      issues: read # Read the issue.
+    outputs:
+      result: ${{ steps.agent.outputs.result }}
+    steps:
+      - name: Read the issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          end="end-$RANDOM$RANDOM$RANDOM"
+          {
+            echo "text<<$end"
+            gh issue view "$ISSUE" -R "$GITHUB_REPOSITORY" --json title,body --jq '.title, .body'
+            echo "$end"
+          } >>"$GITHUB_OUTPUT"
+      - uses: thedavidweng/free-agent-action@43a85d2212c05640a5ef671218b5a3064771a578 # v2.0.0
+        id: agent
+        with:
+          json: true
+          timeout-minutes: 5
+          prompt: |
+            context.txt is a new issue for a desktop app and CLI that store files in Telegram. Choose exactly one label:
+            bug (something does not work), enhancement (a new feature or a better one),
+            documentation, or question. Use enhancement for CI and refactoring work.
+            Format: {"label": "<label>"}
+          context: ${{ steps.issue.outputs.text }}
+
+  apply:
+    name: Add the label
+    needs: choose
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write # Add the label.
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ fromJSON(needs.choose.outputs.result).label }}
+        run: |
+          case "$LABEL" in
+            bug | enhancement | documentation | question) ;;
+            *)
+              echo "::error::The model chose a label that is not in the list."
+              exit 1
+              ;;
+          esac
+          gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label "$LABEL"
