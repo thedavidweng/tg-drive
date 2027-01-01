@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.6](https://github.com/thedavidweng/tg-drive/compare/v1.3.5...v1.3.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* send the final stage event of a transfer ([#338](https://github.com/thedavidweng/tg-drive/issues/338)) ([7c1adb0](https://github.com/thedavidweng/tg-drive/commit/7c1adb0ad10df8939c6b1534bc88746d5eb1fe17))
+
 ## [1.3.5](https://github.com/thedavidweng/tg-drive/compare/v1.3.4...v1.3.5) (2026-12-28)
 
 
