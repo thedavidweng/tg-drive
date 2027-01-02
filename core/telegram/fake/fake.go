@@ -318,7 +318,7 @@ func (c *Client) UploadMedia(ctx context.Context, req telegram.UploadRequest) (*
 		return nil, &telegram.FileTooLargeError{}
 	}
 	switch req.Kind {
-	case telegram.KindNone, telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo:
+	case telegram.KindNone, telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo, telegram.KindAudio:
 	default:
 		return nil, fmt.Errorf("unsupported media kind %q", req.Kind)
 	}
@@ -340,7 +340,19 @@ func (c *Client) UploadMedia(ctx context.Context, req telegram.UploadRequest) (*
 	if kind == telegram.KindNone {
 		kind = telegram.KindDocument
 	}
-	msg := telegram.Message{TopicID: topic, ID: id, Caption: req.Caption, FileSize: req.Size, Kind: kind, Data: data, Video: req.Video, Thumb: req.Thumb}
+	msg := telegram.Message{
+		TopicID:         topic,
+		ID:              id,
+		Caption:         req.Caption,
+		CaptionEntities: append([]telegram.MessageEntity(nil), req.CaptionEntities...),
+		FileSize:        req.Size,
+		Kind:            kind,
+		Data:            data,
+		Video:           req.Video,
+		Audio:           req.Audio,
+		Thumb:           req.Thumb,
+		VideoCover:      req.VideoCover,
+	}
 	if kind == telegram.KindPhoto {
 		// Native photos carry no filename; Telegram reports them as JPEG.
 		msg.MIME = "image/jpeg"
@@ -398,7 +410,7 @@ func (c *Client) UploadMediaGroup(ctx context.Context, reqs []telegram.UploadReq
 			memberKind = telegram.KindDocument
 		}
 		switch memberKind {
-		case telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo:
+		case telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo, telegram.KindAudio:
 		default:
 			return nil, fmt.Errorf("unsupported media kind %q", req.Kind)
 		}
@@ -431,10 +443,11 @@ func (c *Client) UploadMediaGroup(ctx context.Context, reqs []telegram.UploadReq
 		c.nextID++
 		msg := telegram.Message{
 			TopicID: topic, ID: id, GroupedID: gid, FileSize: req.Size, Kind: kind,
-			Data: datas[i], Video: req.Video, Thumb: req.Thumb,
+			Data: datas[i], Video: req.Video, Audio: req.Audio, Thumb: req.Thumb,
 		}
 		if i == 0 {
 			msg.Caption = req.Caption
+			msg.CaptionEntities = append([]telegram.MessageEntity(nil), req.CaptionEntities...)
 		}
 		if kind == telegram.KindPhoto {
 			// Native photos carry no filename; Telegram reports them as JPEG.

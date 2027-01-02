@@ -25,10 +25,20 @@ type RecursiveUploadResult struct {
 }
 
 // UploadRecursive uploads a directory recursively. Files are published as
-// native media groups: each source directory's direct children form one
-// album, split into consecutive groups of MaxMediaGroupMembers (issue #26).
+// native media groups with automatic pure-Go media probing (ADR 0063): each
+// source directory's direct children group by media kind, split into
+// consecutive groups of MaxMediaGroupMembers.
 func (a *App) UploadRecursive(ctx context.Context, localDir, remoteDir string, policy ConflictPolicy, continueOnError, noHash, includeEmptyDirs bool, opts UploadOptions) (*RecursiveUploadResult, error) {
+	return a.UploadRecursiveAs(ctx, localDir, remoteDir, policy, continueOnError, noHash, includeEmptyDirs, Presentation{}, opts)
+}
+
+// UploadRecursiveAs uploads a directory recursively with optional presentation
+// overrides merged with auto-probed attributes.
+func (a *App) UploadRecursiveAs(ctx context.Context, localDir, remoteDir string, policy ConflictPolicy, continueOnError, noHash, includeEmptyDirs bool, pres Presentation, opts UploadOptions) (*RecursiveUploadResult, error) {
 	if err := opts.Validate(policy); err != nil {
+		return nil, err
+	}
+	if err := pres.Validate(); err != nil {
 		return nil, err
 	}
 	if includeEmptyDirs {
@@ -85,7 +95,7 @@ func (a *App) UploadRecursive(ctx context.Context, localDir, remoteDir string, p
 			dest += "/"
 		}
 		dest += filepath.ToSlash(rel)
-		groups[dir] = append(groups[dir], uploadMember{localPath: f, dest: dest})
+		groups[dir] = append(groups[dir], uploadMember{localPath: f, dest: dest, pres: pres, humanCaption: opts.Caption})
 	}
 	sort.Strings(order)
 	for _, dir := range order {

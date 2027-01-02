@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted. Implements the typed-request plumbing of the typed media uploads
-spec (issue #29); album/media-group publishing (#26) builds on it.
+Superseded by ADR 0063. Previously implemented the typed-request plumbing of
+the typed media uploads spec (issue #29); album/media-group publishing (#26)
+built on it.
 
 ## Context
 

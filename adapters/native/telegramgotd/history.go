@@ -269,6 +269,12 @@ func messageFromTG(msg *tg.Message) tgtelegram.Message {
 						Height:            a.H,
 						SupportsStreaming: a.SupportsStreaming,
 					}
+				case *tg.DocumentAttributeAudio:
+					out.Audio = &tgtelegram.AudioAttributes{
+						DurationSeconds: a.Duration,
+						Title:           a.Title,
+						Performer:       a.Performer,
+					}
 				}
 			}
 		}

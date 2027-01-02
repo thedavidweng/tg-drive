@@ -64,6 +64,51 @@ func TestBuildAlbumInputMedia(t *testing.T) {
 	if photoMedia.File != file {
 		t.Fatalf("photo media file = %+v", photoMedia.File)
 	}
+
+	audio := buildAlbumInputMedia(file, thumb, tgtelegram.UploadRequest{
+		Kind: tgtelegram.KindAudio, FileName: "song.flac", MIME: "audio/flac",
+		Audio: &tgtelegram.AudioAttributes{DurationSeconds: 245, Title: "Song", Performer: "Band"},
+	})
+	audioDoc, ok := audio.(*tg.InputMediaUploadedDocument)
+	if !ok {
+		t.Fatalf("audio kind produced %T", audio)
+	}
+	var audioAttr *tg.DocumentAttributeAudio
+	for _, attr := range audioDoc.Attributes {
+		if a, ok := attr.(*tg.DocumentAttributeAudio); ok {
+			audioAttr = a
+		}
+	}
+	if audioAttr == nil || audioAttr.Duration != 245 || audioAttr.Title != "Song" || audioAttr.Performer != "Band" {
+		t.Fatalf("audio attribute = %+v", audioAttr)
+	}
+
+	cover := &tg.InputPhoto{ID: 99, AccessHash: 100, FileReference: []byte("cref")}
+	singleVid := buildSingleInputMedia(file, thumb, cover, tgtelegram.UploadRequest{
+		Kind: tgtelegram.KindVideo, FileName: "film.mp4", MIME: "video/mp4",
+		Video: &tgtelegram.VideoAttributes{DurationSeconds: 60, Width: 1920, Height: 1080, SupportsStreaming: true},
+	})
+	singleDoc, ok := singleVid.(*tg.InputMediaUploadedDocument)
+	if !ok {
+		t.Fatalf("single video produced %T", singleVid)
+	}
+	if gotCover, ok := singleDoc.GetVideoCover(); !ok || gotCover != cover {
+		t.Fatalf("video cover = %+v (ok=%v), want %+v", gotCover, ok, cover)
+	}
+
+	tgEnts := toTGEntities([]tgtelegram.MessageEntity{
+		{Type: tgtelegram.EntityBold, Offset: 0, Length: 4},
+		{Type: tgtelegram.EntityItalic, Offset: 4, Length: 2},
+		{Type: tgtelegram.EntityCode, Offset: 6, Length: 3},
+		{Type: tgtelegram.EntityBlockquote, Offset: 10, Length: 20, Collapsed: true},
+	})
+	if len(tgEnts) != 4 {
+		t.Fatalf("entities len = %d, want 4", len(tgEnts))
+	}
+	bq, ok := tgEnts[3].(*tg.MessageEntityBlockquote)
+	if !ok || !bq.Collapsed || bq.Offset != 10 || bq.Length != 20 {
+		t.Fatalf("blockquote entity = %+v", tgEnts[3])
+	}
 }
 
 func mediaGroupUpdates(ids ...int) *tg.Updates {

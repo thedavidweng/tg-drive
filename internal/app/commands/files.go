@@ -58,22 +58,11 @@ func presentationFlags(kind string, duration float64, width, height int, streami
 	return pres, nil
 }
 
-// presentationFlagsSet reports whether any typed-upload flag was passed
-// explicitly, so they cannot silently no-op on --recursive uploads.
-func presentationFlagsSet(c *cobra.Command) bool {
-	for _, name := range []string{"as", "duration", "width", "height", "streaming", "thumb"} {
-		if c.Flags().Changed(name) {
-			return true
-		}
-	}
-	return false
-}
-
 func NewCpCmd(rt Runtime) *cobra.Command {
 	var recursive, replace, skip, autoRename, noHash, continueOnError, includeEmptyDirs bool
 	var uploadThreads, uploadPartSizeKB int
 	var confirm, dryRun, events bool
-	var asKind, thumbPath string
+	var asKind, thumbPath, profile string
 	var duration float64
 	var width, height int
 	var streaming bool
@@ -91,14 +80,17 @@ func NewCpCmd(rt Runtime) *cobra.Command {
 			if err != nil {
 				return r.Error(err)
 			}
+			opts := service.UploadOptions{ConfirmReplace: confirm, Profile: profile}
 			if dryRun {
+				if err := opts.Validate(service.ConflictFail); err != nil {
+					return r.Error(err)
+				}
 				plan := service.PlanUpload(args[:len(args)-1], args[len(args)-1], policy)
 				if events {
 					return r.Event("cp.dry-run", plan)
 				}
 				return r.Success(plan)
 			}
-			opts := service.UploadOptions{ConfirmReplace: confirm}
 			if err := opts.Validate(policy); err != nil {
 				return r.Error(err)
 			}
@@ -149,12 +141,10 @@ func NewCpCmd(rt Runtime) *cobra.Command {
 				return r.Success(data)
 			}
 			if recursive {
-				if presentationFlagsSet(cmd) {
-					return r.Error(apperr.New(apperr.ErrUsage, "presentation flags apply to single-file uploads only"))
-				}
 				handle, err := manager.SubmitRecursiveUpload(cmd.Context(), transfer.RecursiveUpload{
 					Source: args[0], Dest: args[1], Policy: policy,
-					ContinueOnError: continueOnError, NoHash: noHash, IncludeEmptyDirs: includeEmptyDirs, Options: opts,
+					ContinueOnError: continueOnError, NoHash: noHash, IncludeEmptyDirs: includeEmptyDirs,
+					Presentation: pres, Options: opts,
 				})
 				if err != nil {
 					return r.Error(err)
@@ -220,8 +210,9 @@ func NewCpCmd(rt Runtime) *cobra.Command {
 	c.Flags().BoolVar(&confirm, "confirm", false, "confirm destructive operations such as --replace")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "preview the upload plan without executing")
 	c.Flags().BoolVar(&events, "events", false, "emit NDJSON progress events during upload")
-	c.Flags().StringVar(&asKind, "as", "", "present the upload as photo, video, or document (default document)")
-	c.Flags().Float64Var(&duration, "duration", 0, "video duration in seconds (with --as video)")
+	c.Flags().StringVar(&profile, "profile", "", "media presentation profile (raw, books, music, video, photos)")
+	c.Flags().StringVar(&asKind, "as", "", "present the upload as photo, video, audio, or document (default auto)")
+	c.Flags().Float64Var(&duration, "duration", 0, "video or audio duration in seconds")
 	c.Flags().IntVar(&width, "width", 0, "video width in pixels (with --as video)")
 	c.Flags().IntVar(&height, "height", 0, "video height in pixels (with --as video)")
 	c.Flags().BoolVar(&streaming, "streaming", false, "mark the video as streamable (with --as video)")

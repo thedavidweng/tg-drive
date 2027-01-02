@@ -109,6 +109,9 @@ type stagedUpload struct {
 	bigFile bool
 
 	hash string
+	// resolved holds the effective presentation after pure-Go probing and
+	// explicit CLI override merging.
+	resolved *resolvedPresentation
 	// rendition is the member's one rendering pass: the caption sent with
 	// the media and the tags its publication indexes.
 	rendition *publisher.Rendition
@@ -390,7 +393,11 @@ func (a *App) stageUpload(ctx context.Context, run uploadRun, ch uploadChannel, 
 			adoptFileID = pending.rowID
 		}
 	}
-	rendition, err := a.renderUpload(s.dest, s.localPath, s.size, hash, now, ch.manifestChat, existingSlugs, slugIdx, s.humanCaption)
+	resolved, err := resolvePresentation(ctx, s.localPath, fsmodel.BaseName(s.dest), s.pres, run.opts)
+	if err != nil {
+		return err
+	}
+	rendition, err := a.renderUpload(s.dest, s.localPath, resolved.mime, s.size, hash, now, ch.manifestChat, existingSlugs, slugIdx, s.humanCaption, resolved.captionDetails)
 	if err != nil {
 		return err
 	}
@@ -408,7 +415,7 @@ func (a *App) stageUpload(ctx context.Context, run uploadRun, ch uploadChannel, 
 	if err != nil {
 		return err
 	}
-	s.hash, s.rendition, s.meta = hash, rendition, meta
+	s.hash, s.resolved, s.rendition, s.meta = hash, resolved, rendition, meta
 	s.fileID, s.adopted, s.resumed = fileID, adoptFileID > 0, resumed
 	return nil
 }
@@ -439,22 +446,37 @@ func (a *App) readThumbnails(ctx context.Context, planned []*stagedUpload) (map[
 	return thumbs, nil
 }
 
-// uploadUnits splits staged members into send units: at most
-// MaxMediaGroupMembers each, never mixing presentation kinds. A Telegram
-// media group is uniform, and an imported saved album can hold both photos
-// and videos, so a kind change ends the current unit.
-func uploadUnits(staged []*stagedUpload) [][]*stagedUpload {
-	var out [][]*stagedUpload
-	var cur []*stagedUpload
-	for _, s := range staged {
-		if len(cur) == telegram.MaxMediaGroupMembers || (len(cur) > 0 && s.pres.Kind != cur[0].pres.Kind) {
-			out = append(out, cur)
-			cur = nil
-		}
-		cur = append(cur, s)
+func (s *stagedUpload) effectiveKind() string {
+	if s.resolved != nil && s.resolved.kind != "" {
+		return s.resolved.kind
 	}
-	if len(cur) > 0 {
-		out = append(out, cur)
+	if s.pres.Kind != "" {
+		return s.pres.Kind
+	}
+	return telegram.KindDocument
+}
+
+// uploadUnits groups staged members by effective presentation kind (preserving
+// first-appearance kind order and per-kind order) and chunks each kind into
+// Telegram media groups of at most MaxMediaGroupMembers (ADR 0017, ADR 0063).
+func uploadUnits(staged []*stagedUpload) [][]*stagedUpload {
+	byKind := map[string][]*stagedUpload{}
+	var kindOrder []string
+	for _, s := range staged {
+		k := s.effectiveKind()
+		if _, ok := byKind[k]; !ok {
+			kindOrder = append(kindOrder, k)
+		}
+		byKind[k] = append(byKind[k], s)
+	}
+	var out [][]*stagedUpload
+	for _, k := range kindOrder {
+		members := byKind[k]
+		for len(members) > 0 {
+			n := min(len(members), telegram.MaxMediaGroupMembers)
+			out = append(out, members[:n])
+			members = members[n:]
+		}
 	}
 	return out
 }
@@ -473,24 +495,43 @@ func (a *App) sendUnit(ctx context.Context, opts UploadOptions, ch uploadChannel
 		}
 	}()
 	for i, s := range unit {
+		kind := s.effectiveKind()
+		var thumb []byte
+		if kind != telegram.KindPhoto {
+			if s.pres.ThumbPath != "" {
+				thumb = thumbs[s.pres.ThumbPath]
+			} else if s.resolved != nil {
+				thumb = s.resolved.thumb
+			}
+		}
 		req := telegram.UploadRequest{
 			ChannelID:      ch.tgID,
 			FileName:       s.meta.DisplayName,
 			MIME:           s.meta.MIME,
 			Size:           s.size,
 			ContentHash:    s.hash,
+			Kind:           kind,
 			Path:           s.localPath,
 			Threads:        threads,
 			PartSize:       opts.partSizeBytes(a.Cfg),
 			ResumableKey:   resumableKey(s.fileID),
 			ResumableStore: a.DB,
-			Thumb:          thumbs[s.pres.ThumbPath],
+			Thumb:          thumb,
 			Progress:       uploadProgress(opts.Observer, s.item()),
+		}
+		if s.resolved != nil {
+			req.Video = s.resolved.video
+			req.Audio = s.resolved.audio
+			if len(unit) == 1 && kind == telegram.KindVideo && s.pres.ThumbPath == "" && len(s.resolved.videoCover) > 0 {
+				req.VideoCover = s.resolved.videoCover
+			}
+		} else {
+			s.pres.apply(&req)
 		}
 		if i == 0 && withCaption {
 			req.Caption = s.rendition.Caption()
+			req.CaptionEntities = s.rendition.Entities()
 		}
-		s.pres.apply(&req)
 		if !s.bigFile {
 			// Small files stream from a reader; the resumable path reads by
 			// offset and never holds a reader for the upload's duration.

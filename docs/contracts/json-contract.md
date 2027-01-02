@@ -11,7 +11,7 @@ All JSON command output uses an envelope.
   "meta": {
     "command": "cp",
     "duration_ms": 125,
-    "schema_version": "2026-10-03",
+    "schema_version": "2026-11-01",
     "request_id": "...",
     "warnings": []
   }
@@ -34,7 +34,7 @@ All JSON command output uses an envelope.
   "meta": {
     "command": "cp",
     "duration_ms": 10,
-    "schema_version": "2026-10-03",
+    "schema_version": "2026-11-01",
     "request_id": "..."
   }
 }
@@ -96,18 +96,152 @@ operation and creates a new history row. Successful `mv` output is unchanged.
 Directory deletion reports durable progress in the success result or error
 details.
 
-## Filesystem watch
+## Sync and copy
 
-`td watch --json` emits one success envelope per completed pass, with command
-`watch` and the same request ID. `--once` emits one envelope and exits. Data
-contains `local_root`, `remote_root`, `uploaded`, `unchanged`, `deleted` and
-`retained`. Counts cover regular files in that pass; `unchanged` includes
-verified identical remote files adopted after an interrupted checkpoint.
+`td sync --dry-run --json` and `td copy --dry-run --json` run real index-backed
+planning and emit a structured diff plan without mutating Telegram:
 
-An error ends the stream with the existing error envelope. SIGINT/SIGTERM
-ends with `ERR_CANCELLED` and exit 130. Completed per-file checkpoints remain
-durable even if a later file fails. The watch does not automatically retry,
-choose conflicts or resurrect missing checkpointed remote content.
+```json
+{
+  "ok": true,
+  "data": {
+    "dry_run": true,
+    "source": "~/Library/Movies",
+    "destination": "media:/movies",
+    "profile": "video",
+    "summary": {
+      "create": 2,
+      "update": 1,
+      "delete": 0,
+      "unchanged": 40,
+      "ignored": 3,
+      "bytes_to_transfer": 5368709120
+    },
+    "requires_confirm": true,
+    "actions": [
+      {"op": "create", "path": "/movies/Film (2024)/Film.mkv", "size": 5368600000, "part_count": 3, "carrier": "channel"},
+      {"op": "create", "path": "/movies/Film (2024)/Film.en.srt", "size": 109120, "carrier": "discussion", "bundle_primary": "/movies/Film (2024)/Film.mkv"},
+      {"op": "update", "path": "/movies/Film (2024)/poster.jpg", "size": 184320, "carrier": "discussion"}
+    ],
+    "bundles": [
+      {"primary": "/movies/Film (2024)/Film.mkv", "sidecars": ["/movies/Film (2024)/Film.en.srt", "/movies/Film (2024)/poster.jpg"]}
+    ]
+  }
+}
+```
+
+`requires_confirm` is `true` iff `summary.update > 0 || summary.delete > 0`.
+Live `td sync --json` / `td copy --json` emits the executed counts (`created`,
+`updated`, `deleted`, `unchanged`, `ignored`, `failed`, `errors`). With
+`td sync --watch --json`, each completed pass emits one `sync` success envelope
+sharing `meta.request_id`.
+
+Safety limit violations (`--max-delete` exceeded or empty local source against a
+non-empty remote without `--allow-empty-source`) return `ERR_SAFETY_LIMIT`
+(category `safety`, exit code 10) with structured `details`:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "ERR_SAFETY_LIMIT",
+    "message": "planned 12 deletions exceed --max-delete=5",
+    "category": "safety",
+    "retryable": false,
+    "details": {
+      "reason": "max_delete_exceeded",
+      "planned_deletes": 12,
+      "max_delete": 5
+    }
+  }
+}
+```
+
+## Check
+
+`td check <src> <dst> --json` reports index-first parity (or remote-verified
+parity with `--download`):
+
+```json
+{
+  "ok": true,
+  "data": {
+    "source": "~/Library/Books",
+    "destination": "books:/books",
+    "mode": "index",
+    "matched": 120,
+    "missing_in_dest": [],
+    "extra_in_dest": [],
+    "size_mismatch": [],
+    "hash_mismatch": [],
+    "ignored": 2
+  }
+}
+```
+
+When any discrepancy exists, `td check` fails with `ERR_CHECK_MISMATCH`
+(exit code 5) carrying the mismatch arrays in `error.details`.
+
+## Probe
+
+`td probe <local...> [--profile <profile>] --json` runs pure-Go header probing
+offline and returns per-file metadata, delivery plan, caption preview, and
+advisory hints:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "profile": "video",
+    "items": [
+      {
+        "source": "./Film.mp4",
+        "kind": "video",
+        "size": 1073741824,
+        "delivery": {
+          "as": "video",
+          "supports_streaming": false,
+          "part_count": 1,
+          "carrier": "channel",
+          "thumb_source": "./poster.jpg"
+        },
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "duration_seconds": 5400,
+          "faststart": false
+        },
+        "caption_preview": {
+          "visible": "Film (2024) [1080p]",
+          "collapsed": "1920x1080 · 1h30m · 1.0 GiB",
+          "utf16_units": 48
+        },
+        "hints": ["faststart: false (moov atom follows mdat; bytes preserved untouched)"]
+      }
+    ]
+  }
+}
+```
+
+## Catalog
+
+`td catalog update --json` returns the pinned channel TOC post IDs and page
+count:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "channel_id": "123456789",
+    "pinned_message_id": 9001,
+    "sub_index_message_ids": [9002],
+    "entries": 148
+  }
+}
+```
+
+`td catalog publish --telegraph --confirm --json` returns the disposable
+Instant View URL alongside `authoritative: false`.
 
 ## Dedupe
 
@@ -124,16 +258,18 @@ duplicate group and reports completed retirements:
     "retained": 1,
     "deleted": 1,
     "deleted_paths": ["/docs/copy.txt"],
-    "reclaimable_bytes": 1024
+    "reclaimable_bytes": 1024,
+    "verified_remote": false
   }
 }
 ```
 
-Cleanup locks all group paths, rechecks indexed hashes and sizes, and streams
-each member's remote bytes through BLAKE3 before the first Telegram mutation.
-A changed or missing keeper/duplicate stops cleanup. Files without hashes are
-untouched. Locks coordinate cooperating td operations; they cannot prevent
-out-of-band Telegram edits after verification.
+Cleanup locks all group paths and rechecks indexed hashes and sizes before the
+first Telegram mutation (ADR 0065). Pass `--verify-remote` to opt into
+streaming each member's remote bytes through BLAKE3 prior to mutation
+(`verified_remote: true`). A changed or missing keeper/duplicate stops cleanup.
+Files without hashes are untouched. Locks coordinate cooperating td operations;
+they cannot prevent out-of-band Telegram edits after verification.
 
 `groups` and `retained` describe the plan; `deleted` and `deleted_paths` report
 completed retirements. On failure these progress fields are in `error.details`,
@@ -261,7 +397,10 @@ the same forum peer; the topic boundary is part of the persisted binding.
 
 A retry that adopted a pending upload and sent only its unconfirmed parts adds
 `"resumed": true` (files above 10 MB; the identity — size and content hash —
-must match the interrupted attempt).
+must match the interrupted attempt). Multipart uploads add `part_count` and
+`part_message_ids` (with `message_id` set to the anchor Part 0 post). Sidecars
+stored in a primary post's discussion thread report `"media_carrier": "discussion"`
+and `bundle_primary_msg_id` (ADR 0064).
 
 ## Status
 
@@ -300,7 +439,7 @@ Once a channel is bound it adds the selected channel and index counters:
     "stale_pending": 0,
     "stale_locks": 0,
     "upload_states": 0,
-    "upload_limit_bytes": 2147483648,
+    "upload_limit_bytes": 2097152000,
     "db_path": "/home/you/.local/share/tg-drive/local_cache.db"
   }
 }
@@ -413,9 +552,9 @@ single-file upload these equal the Transfer's `bytes_done` /
 member being sent, while the Transfer itself counts items.
 
 ```json
-{"ok":true,"data":{"id":"6f1c...","kind":"upload","stage":"queued","channel":"1001","source":"/home/me/big.bin","dest":"/big.bin","bytes_done":0,"bytes_total":12582912,"items_done":0,"items_total":1,"front_end":"cli","cancel_requested":false,"created_at":"2026-10-02T10:40:01.927632222Z","updated_at":"2026-10-02T10:40:01.927632222Z"},"meta":{"command":"transfer.stage","duration_ms":3,"schema_version":"2026-10-03","request_id":"..."}}
-{"ok":true,"data":{"id":"6f1c...","kind":"upload","stage":"uploading","channel":"1001","source":"/home/me/big.bin","dest":"/big.bin","bytes_done":4194304,"bytes_total":12582912,"items_done":0,"items_total":1,"front_end":"cli","cancel_requested":false,"created_at":"2026-10-02T10:40:01.927632222Z","updated_at":"2026-10-02T10:40:02.104411873Z","part":{"file_name":"big.bin","index":0,"size":4194304,"uploaded":4194304,"total":12582912}},"meta":{"command":"transfer.progress","duration_ms":180,"schema_version":"2026-10-03","request_id":"..."}}
-{"ok":true,"data":{"path":"/big.bin","message_id":1234,"size":12582912},"meta":{"command":"cp","duration_ms":4200,"schema_version":"2026-10-03","request_id":"..."}}
+{"ok":true,"data":{"id":"6f1c...","kind":"upload","stage":"queued","channel":"1001","source":"/home/me/big.bin","dest":"/big.bin","bytes_done":0,"bytes_total":12582912,"items_done":0,"items_total":1,"front_end":"cli","cancel_requested":false,"created_at":"2026-10-02T10:40:01.927632222Z","updated_at":"2026-10-02T10:40:01.927632222Z"},"meta":{"command":"transfer.stage","duration_ms":3,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"id":"6f1c...","kind":"upload","stage":"uploading","channel":"1001","source":"/home/me/big.bin","dest":"/big.bin","bytes_done":4194304,"bytes_total":12582912,"items_done":0,"items_total":1,"front_end":"cli","cancel_requested":false,"created_at":"2026-10-02T10:40:01.927632222Z","updated_at":"2026-10-02T10:40:02.104411873Z","part":{"file_name":"big.bin","index":0,"size":4194304,"uploaded":4194304,"total":12582912}},"meta":{"command":"transfer.progress","duration_ms":180,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"path":"/big.bin","message_id":1234,"size":12582912},"meta":{"command":"cp","duration_ms":4200,"schema_version":"2026-11-01","request_id":"..."}}
 ```
 
 The Transfer fields in a `transfer.progress` line are a snapshot: the index
@@ -539,7 +678,10 @@ events only.
 }
 ```
 
-Incremental scans may include `full_scan_warning`. `--include-deleted` adds `tombstones`. A full scan that continued an interrupted run adds `"resumed": true`.
+Incremental scans may include `full_scan_warning`. Cold-start scans that
+bootstrapped from an L0 `td-snapshot:v1` artifact include `"snapshot_used": true`
+(`td scan --full` always bypasses L0, ADR 0064). `--include-deleted` adds
+`tombstones`. A full scan that continued an interrupted run adds `"resumed": true`.
 
 With `--events` (ADR 0043), `td scan` streams NDJSON envelopes on stdout,
 with or without `--json`, all sharing one `meta.request_id`:
@@ -554,11 +696,11 @@ with or without `--json`, all sharing one `meta.request_id`:
   stream with the error envelope instead.
 
 ```json
-{"ok":true,"data":{"stage":"reading"},"meta":{"command":"scan.stage","duration_ms":3,"schema_version":"2026-07-29","request_id":"..."}}
-{"ok":true,"data":{"stage":"indexing"},"meta":{"command":"scan.stage","duration_ms":910,"schema_version":"2026-07-29","request_id":"..."}}
-{"ok":true,"data":{"message_id":7001,"status":"failed","error":{"code":"ERR_ALBUM_INVENTORY_INVALID","message":"..."},"indexed":0,"failed":1},"meta":{"command":"scan.item","duration_ms":912,"schema_version":"2026-07-29","request_id":"..."}}
-{"ok":true,"data":{"message_id":7002,"path":"/docs/a.pdf","status":"completed","indexed":1,"failed":1},"meta":{"command":"scan.item","duration_ms":915,"schema_version":"2026-07-29","request_id":"..."}}
-{"ok":true,"data":{"active":1,"channel":"1001","deleted":0,"invalid":1,"missing":0,"mode":"full"},"meta":{"command":"scan","duration_ms":930,"schema_version":"2026-07-29","request_id":"..."}}
+{"ok":true,"data":{"stage":"reading"},"meta":{"command":"scan.stage","duration_ms":3,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"stage":"indexing"},"meta":{"command":"scan.stage","duration_ms":910,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"message_id":7001,"status":"failed","error":{"code":"ERR_ALBUM_INVENTORY_INVALID","message":"..."},"indexed":0,"failed":1},"meta":{"command":"scan.item","duration_ms":912,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"message_id":7002,"path":"/docs/a.pdf","status":"completed","indexed":1,"failed":1},"meta":{"command":"scan.item","duration_ms":915,"schema_version":"2026-11-01","request_id":"..."}}
+{"ok":true,"data":{"active":1,"channel":"1001","deleted":0,"invalid":1,"missing":0,"mode":"full"},"meta":{"command":"scan","duration_ms":930,"schema_version":"2026-11-01","request_id":"..."}}
 ```
 
 ## List

@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Supersedes the resume aspects of ADR 0001 (which specified the
-upload.saveBigFilePart mechanism and the upload_progress table but left the
-retry path disconnected).
+Superseded by ADR 0062. Previously superseded the resume aspects of ADR 0001
+(which specified the upload.saveBigFilePart mechanism and the upload_progress
+table but left the retry path disconnected).
 
 ## Context
 

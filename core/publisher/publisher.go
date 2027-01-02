@@ -46,6 +46,9 @@ type RenderRequest struct {
 	// (imports); empty renders the block alone. Only the comment carrier
 	// renders it.
 	HumanPrefix string
+	// CaptionDetails carries optional probed presentation metadata for the
+	// two-zone collapsed-blockquote caption renderer (ADR 0063).
+	CaptionDetails manifest.CaptionDetails
 	// ManifestChatID selects the manifest carrier: empty for the legacy
 	// in-channel reply, the linked discussion group's Telegram channel id
 	// for the comment carrier (ADR 0018).
@@ -65,6 +68,7 @@ type RenderRequest struct {
 type Rendition struct {
 	meta             manifest.FileMeta
 	caption          string
+	entities         []telegram.MessageEntity
 	slugMaps         []pathcodec.SlugMapping
 	manifestChat     string
 	legacyReply      string
@@ -73,6 +77,9 @@ type Rendition struct {
 
 // Caption is the media caption to send with the upload.
 func (r *Rendition) Caption() string { return r.caption }
+
+// Entities are the UTF-16 message entities styling Caption.
+func (r *Rendition) Entities() []telegram.MessageEntity { return r.entities }
 
 // Meta is the rendered file metadata, tags included.
 func (r *Rendition) Meta() manifest.FileMeta { return r.meta }
@@ -214,11 +221,12 @@ func (p *Publisher) Render(req RenderRequest) (*Rendition, error) {
 		}
 		return r, nil
 	}
-	capRes, err := manifest.RenderCaptionWithPrefix(meta, req.HumanPrefix, p.cfg.SafeMediaCaptionUTF16Units, p.cfg.MarginUTF16Units)
+	capRes, err := manifest.RenderRichCaption(meta, req.HumanPrefix, req.CaptionDetails, p.cfg.SafeMediaCaptionUTF16Units, p.cfg.MarginUTF16Units)
 	if err != nil {
 		return nil, err
 	}
 	r.caption = capRes.Caption
+	r.entities = capRes.Entities
 	return r, nil
 }
 

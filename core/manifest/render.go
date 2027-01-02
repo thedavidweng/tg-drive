@@ -7,6 +7,7 @@ import (
 
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
+	"github.com/thedavidweng/tg-drive/core/telegram"
 )
 
 func b64(s string) string {
@@ -109,7 +110,118 @@ func RenderCaptionWithPrefix(m FileMeta, prefix string, budget, margin int) (Cap
 	if !FitsTelegramCaption(caption, budget, margin) {
 		return CaptionResult{}, apperr.New(apperr.ErrCaptionTooLong, "caption exceeds minimum budget")
 	}
-	return CaptionResult{Caption: caption}, nil
+	return CaptionResult{
+		Caption:    caption,
+		Visible:    caption,
+		UTF16Units: UTF16Units(caption),
+	}, nil
+}
+
+// RenderRichCaption renders a two-zone human caption within B = budget - margin
+// UTF-16 code units: Zone 1 visible header (<= DefaultZone1Budget) plus an
+// optional Zone 2 collapsed blockquote carrying technical specs and hints.
+// Internal remote paths and #td_* tags are never emitted (ADR 0063).
+func RenderRichCaption(m FileMeta, prefix string, details CaptionDetails, budget, margin int) (CaptionResult, error) {
+	if details.Empty() {
+		return RenderCaptionWithPrefix(m, prefix, budget, margin)
+	}
+	if budget <= 0 {
+		budget = DefaultCaptionBudget
+	}
+	if margin <= 0 {
+		margin = DefaultMargin
+	}
+	limit := budget - margin
+	if limit <= 0 {
+		return CaptionResult{}, apperr.New(apperr.ErrCaptionTooLong, "caption exceeds minimum budget")
+	}
+
+	title := strings.TrimSpace(details.Title)
+	if title == "" {
+		title = m.DisplayName
+	}
+	var badges []string
+	for _, q := range details.Qualifiers {
+		if q = strings.TrimSpace(q); q != "" {
+			badges = append(badges, "["+q+"]")
+		}
+	}
+	if details.PartCount > 1 {
+		badges = append(badges, fmt.Sprintf("[%d parts]", details.PartCount))
+	}
+
+	zone1Limit := min(DefaultZone1Budget, limit)
+	header := title
+	if len(badges) > 0 {
+		suffix := " " + strings.Join(badges, " ")
+		if UTF16Units(title)+UTF16Units(suffix) <= zone1Limit {
+			header = title + suffix
+		} else if room := zone1Limit - UTF16Units(suffix); room > 1 {
+			if cut := TruncateUTF16(title, room); cut != "" {
+				header = cut + suffix
+			} else {
+				header = TruncateUTF16(title+suffix, zone1Limit)
+			}
+		} else {
+			header = TruncateUTF16(title+suffix, zone1Limit)
+		}
+	} else {
+		header = TruncateUTF16(header, zone1Limit)
+	}
+
+	visible := header
+	if prefix = strings.TrimRight(prefix, "\n"); prefix != "" {
+		room := limit - UTF16Units(header) - 2
+		if prefix = TruncateUTF16(prefix, room); prefix != "" {
+			visible = prefix + "\n\n" + header
+		}
+	}
+	if UTF16Units(visible) > limit {
+		visible = TruncateUTF16(visible, limit)
+	}
+	if visible == "" {
+		return CaptionResult{}, apperr.New(apperr.ErrCaptionTooLong, "caption exceeds minimum budget")
+	}
+
+	var zone2Lines []string
+	for _, s := range details.Specs {
+		if s = strings.TrimSpace(s); s != "" {
+			zone2Lines = append(zone2Lines, s)
+		}
+	}
+	if s := strings.TrimSpace(details.SidecarSummary); s != "" {
+		zone2Lines = append(zone2Lines, s)
+	}
+	if s := strings.TrimSpace(details.RestoreHint); s != "" {
+		zone2Lines = append(zone2Lines, s)
+	}
+
+	caption := visible
+	collapsed := ""
+	var entities []telegram.MessageEntity
+	if len(zone2Lines) > 0 {
+		rem := limit - UTF16Units(visible) - 2
+		if cut := TruncateUTF16(strings.Join(zone2Lines, "\n"), rem); cut != "" {
+			collapsed = cut
+			offset := UTF16Units(visible) + 2
+			length := UTF16Units(collapsed)
+			caption = visible + "\n\n" + collapsed
+			entities = []telegram.MessageEntity{{
+				Type:      telegram.EntityBlockquote,
+				Offset:    offset,
+				Length:    length,
+				Collapsed: true,
+			}}
+		}
+	}
+
+	return CaptionResult{
+		Caption:    caption,
+		Entities:   entities,
+		Visible:    visible,
+		Collapsed:  collapsed,
+		UTF16Units: UTF16Units(caption),
+	}, nil
 }
 
 // RenderLegacyCaption renders the pre-ADR-0018 caption: human text plus the

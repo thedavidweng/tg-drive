@@ -145,7 +145,7 @@ func (a *App) Scan(ctx context.Context, opts ScanOptions) (*ScanResult, error) {
 		if msg.ID > r.maxID {
 			r.maxID = msg.ID
 		}
-		if msg.GroupedID != 0 && (msg.Kind == telegram.KindDocument || msg.Kind == telegram.KindPhoto) {
+		if msg.GroupedID != 0 && (msg.Kind == telegram.KindDocument || msg.Kind == telegram.KindPhoto || msg.Kind == telegram.KindVideo || msg.Kind == telegram.KindAudio) {
 			r.albumGroups[msg.GroupedID] = append(r.albumGroups[msg.GroupedID], msg.ID)
 		}
 		if msg.Text == "" || msg.ReplyTo == nil {

@@ -48,11 +48,17 @@ Foreign-key enforcement is disabled on the migration's dedicated connection
 before BEGIN, integrity is checked before COMMIT, and enforcement is restored
 afterwards. A failed integrity check rolls back the schema and version row.
 All migration steps and their version records run in a transaction.
-Version 8 adds `watch_checkpoints`, preserving all existing rows. Each completed
-watched file records its BLAKE3 hash and size under the channel row, absolute
-local directory, canonical remote directory and relative path. These local
-ownership checkpoints authorize optional deletion; a full Telegram scan
-recovers file content but cannot recreate watch deletion ownership.
+Version 8 added `watch_checkpoints` (removed in version 9).
+Version 9 adds multipart file parts, logical bundle sidecars, L0 snapshot
+tracking, and incremental sync state while dropping legacy `watch_checkpoints`
+(ADR 0064, ADR 0065):
+- Creates `file_parts (file_id, part_index, message_id, size, byte_offset, content_hash)`.
+- Adds `media_carrier`, `bundle_primary_msg_id`, `part_count`, and `local_mtime` to `files`.
+- Replaces `idx_files_channel_message` with `idx_files_channel_carrier_message` on `(channel_id, media_carrier, message_id) where message_id is not null` and adds `idx_files_bundle_primary` on `(channel_id, bundle_primary_msg_id) where bundle_primary_msg_id is not null`.
+- Adds `snapshot_message_id` to `scan_state`.
+- Creates `sync_state` for fast `size+mtime` + lazy BLAKE3 incremental sync.
+- Runs `drop table if exists watch_checkpoints`.
+All existing bindings, files, transfers, and operation history are preserved.
 
 ## Schema
 
@@ -114,12 +120,26 @@ create table files (
   canonical_path text not null,
   display_name text not null,
   manifest_chat_tg_id text not null default '',
+  media_carrier text not null default 'channel' check(media_carrier in ('channel', 'discussion')),
+  bundle_primary_msg_id integer,
+  part_count integer not null default 1 check(part_count >= 1),
+  local_mtime integer,
   content_hash text,
   mime text,
   caption_version integer not null default 1,
   status text not null check(status in ('pending', 'active', 'deleted', 'superseded', 'missing', 'invalid', 'orphaned')),
   uploaded_at text,
   updated_at text not null
+);
+
+create table file_parts (
+  file_id integer not null references files(id) on delete cascade,
+  part_index integer not null check(part_index >= 0),
+  message_id integer not null,
+  size integer not null check(size >= 0),
+  byte_offset integer not null check(byte_offset >= 0),
+  content_hash text not null default '',
+  primary key(file_id, part_index)
 );
 
 create unique index idx_files_active_path
@@ -130,9 +150,13 @@ create unique index idx_files_pending_path
   on files(channel_id, canonical_path)
   where status = 'pending';
 
-create unique index idx_files_channel_message
-  on files(channel_id, message_id)
+create unique index idx_files_channel_carrier_message
+  on files(channel_id, media_carrier, message_id)
   where message_id is not null;
+
+create index idx_files_bundle_primary
+  on files(channel_id, bundle_primary_msg_id)
+  where bundle_primary_msg_id is not null;
 
 create index idx_nodes_channel_parent on nodes(channel_id, parent_path);
 create index idx_nodes_channel_type on nodes(channel_id, type);
@@ -175,6 +199,7 @@ create table scan_state (
   last_full_scan_at text,
   discussion_last_scanned_message_id integer,
   full_scan_started_at text,
+  snapshot_message_id integer,
   updated_at text not null,
   unique(channel_id)
 );
@@ -271,21 +296,29 @@ create table directory_move_operations (
 
 create index idx_directory_move_operations_channel
   on directory_move_operations(channel_id, updated_at);
-```
 
-Schema 8 also creates:
-
-```sql
-create table watch_checkpoints (
-  channel_id integer not null references channels(id),
+create table sync_state (
+  channel_id integer not null references channels(id) on delete cascade,
   local_root text not null,
   remote_root text not null,
   relative_path text not null,
-  content_hash text not null,
-  size integer not null,
+  local_size integer not null,
+  local_mtime integer not null,
+  content_hash text not null default '',
+  synced_at text not null,
   primary key(channel_id, local_root, remote_root, relative_path)
 );
 ```
+
+## Sync state
+
+`sync_state` caches per-file local metadata (`local_size`, `local_mtime`,
+`content_hash`) for fast incremental `td sync`, `td copy`, and `td check`
+comparisons (ADR 0065). When `local_size` and `local_mtime` match the recorded
+state and the indexed remote row, the file is skipped in O(1) without hashing or
+downloading remote bytes. If `local_size` matches but `local_mtime` changed, a
+lazy single-file local BLAKE3 digest is compared against the indexed remote
+hash. `sync_state` is local cache only and is never reconstructed from Telegram.
 
 ## Logical-root routing
 
@@ -516,15 +549,41 @@ deleted file count or Telegram metadata.
 
 ## Machine record carrier
 
-Machine records (`td-manifest:v1` per ungrouped file, `td-album:v1` per
-album) in ordinary channels live in the comment thread of the file's post inside the channel's
-linked discussion group (ADR 0018). Import annotations (`td-origin:v1` and
-`td-dupe:v1`) use the same carrier. Media captions carry human text only.
-Modern media captions contain the caller's human text and display name only;
-td does not render the remote parent path or path-derived `#td_*` tags into
-them. The full path, hash, MIME, and tag chain remain in the discussion
-manifest. `td repair --captions` removes that former scaffold from existing
-modern captions without touching legacy `td:v1` carriers.
+Machine records (`td-manifest:v1` per ungrouped file or discussion sidecar,
+`td-album:v1` per album, `td-multipart:v1` per multipart file) in ordinary
+channels live in the comment thread of the file's post inside the channel's
+linked discussion group (ADR 0018, ADR 0064). Import annotations (`td-origin:v1`
+and `td-dupe:v1`) use the same carrier. Media captions carry human text only:
+modern media captions use a two-zone UTF-16 budget with native
+`tg.MessageEntityBlockquote{Collapsed: true}` (Zone 1 visible header `<= 256`
+UTF-16 units; Zone 2 collapsed technical specs, sidecar summary, and manual
+`cat` restore instructions for multipart files). `td` never renders the remote
+parent path or path-derived `#td_*` tags into new captions (ADR 0063). The full
+path, hash, MIME, and tag chain remain in the discussion manifest.
+`td repair --captions` removes that former scaffold from existing modern
+captions without touching legacy `td:v1` carriers.
+
+Under media profiles (`video`, `books`, `music`), sidecar files (`.srt`, `.ass`,
+`.ssa`, `.sub`, `.idx`, `.sup`, `.nfo`, `poster.jpg`, `fanart.jpg`,
+`clearlogo.png`, `.opf`, `cover.jpg`, `.lrc`, `.lrcx`, `.cue`, `.log`) are
+uploaded directly into the primary asset's linked discussion thread via
+`UploadThreadMedia` (`media_carrier='discussion'`, `bundle_primary_msg_id=<P>`).
+Each sidecar carries a `td-manifest:v1` comment with `carrier=discussion`,
+`media_msg=<S>`, and `bundle_post=<P>`. Forum roots fall back to same-topic
+channel messages (`media_carrier='channel'`). Because channel and discussion
+message ID spaces are independent, `files` uniqueness and scan/mutation keys
+use `(channel_id, media_carrier, message_id)` (ADR 0064).
+
+For files exceeding the active MTProto upload limit, `td` slices the stream via
+`io.SectionReader` into parts named `<name>.part01ofNN` (3-digit when
+`N >= 100`), publishes them in Media Groups of 2–10 parts (linked via
+`t.me/c/<ch>/<msg>` when `N > 10`), and writes one authoritative
+`td-multipart:v1` comment on the anchor post (Part 0) containing the header and
+`0..N-1` part lines `<idx> <msg_id> <bytes> <part_hash|->`. To stay within the
+4096 UTF-16 unit limit (fitting up to ~170 parts), serialization applies
+progressive shedding (`tags` -> per-part hashes -> `groups`). Tombstones use
+`td-multipart:v1 deleted=true`. `file_parts` stores each part's `byte_offset`
+and `size` for O(log N) cross-part range seek (ADR 0064).
 Telegram creates comment threads only for posts sent **after** the
 discussion group was linked; on the first record write for an older post the
 adapter bootstraps a thread by forwarding the post into the group (the
@@ -576,6 +635,22 @@ its own completeness proof and cursor (`scan_state.last_scanned_message_id`,
 termination on either peer aborts the scan with `ERR_SCAN_INCOMPLETE` and
 leaves the index untouched.
 
+## 3-layer zero-DB recovery (ADR 0064)
+
+- **L0 — Fast Cold Start (`td-snapshot:v1`):** a discussion-pinned `.jsonl.zst`
+  snapshot (compressed with `github.com/klauspost/compress/zstd`) storing active
+  `files`, `file_parts`, `path_segment_slugs`, and `(chan_cursor, disc_cursor)`
+  with a BLAKE3 integrity check and strict decompression bounds (`<= 64 MiB`
+  compressed, `<= 512 MiB` decompressed). Cold-start `td init --bind-channel`
+  and `td scan` load the snapshot and replay only the incremental delta;
+  `td scan --full` always bypasses L0.
+- **L1 — Authoritative Source of Truth:** per-post discussion comments
+  (`td-manifest:v1`, `td-album:v1`, `td-multipart:v1`) evaluated under the
+  reconciliation precedence above.
+- **L2 — Heuristic Bare-Channel Adoption:** Pass 4 of scan/adopt recognizes
+  unindexed contiguous `.partNNN` / `.partXXofYY` runs across `grouped_id`s and
+  adopts unmanaged media without requiring manifests.
+
 ## Full-scan checkpoints
 
 A restarted full scan resumes from its checkpoint: rows the interrupted run
@@ -585,14 +660,20 @@ completes.
 
 ## Upload-state lifecycle
 
-For files above 10 MB the resumable path persists part state in
-`upload_progress` keyed `file:<file-row-id>`:
+For files above 10 MB the resumable path reads from a single shared
+`io.ReaderAt` (`*os.File` or `*io.SectionReader`) and persists part state in
+`upload_progress` keyed `file:<file-row-id>` for single-message uploads or
+`file:<file-row-id>:part:<part-index>` for multipart slices (ADR 0062):
 
 - `file_id` is the foreign key to the pending file row (parsed from the key);
   deleting the file row cascades the state away.
 - `telegram_file_id` is Telegram's client-chosen big-file id — it must
   survive process crashes, because resumed parts have to be sent under the
   same id.
+- Persistence writes are batched and throttled (flushing every N confirmed
+  parts or every 500 ms, plus a mandatory final flush on completion,
+  cancellation, or error on a background context) instead of sorting and
+  writing SQLite on every 512 KiB chunk.
 - A retry that finds a pending row at the destination with matching identity
   (size, content hash) adopts the row — reusing its id and therefore its
   state key — and sends only unconfirmed parts. Mismatched identity blocks

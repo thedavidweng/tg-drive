@@ -283,3 +283,95 @@ func TestPersistentTypedStateSurvivesRestart(t *testing.T) {
 		t.Fatalf("restored message = kind %q video %+v thumb %q", msg.Kind, msg.Video, msg.Thumb)
 	}
 }
+
+func TestAudioVideoCoverAndCaptionEntities(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "fake.json")
+	ctx := context.Background()
+
+	c1 := NewPersistent(path)
+	loginFake(t, c1)
+	ch, err := c1.CreateChannel(ctx, "Rich Media")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entities := []telegram.MessageEntity{
+		{Type: telegram.EntityBold, Offset: 0, Length: 4},
+		{Type: telegram.EntityBlockquote, Offset: 6, Length: 5, Collapsed: true},
+	}
+	upVid, err := c1.UploadMedia(ctx, telegram.UploadRequest{
+		ChannelID:       ch.ID,
+		FileName:        "film.mp4",
+		MIME:            "video/mp4",
+		Size:            4,
+		Reader:          strings.NewReader("vids"),
+		Kind:            telegram.KindVideo,
+		Video:           &telegram.VideoAttributes{DurationSeconds: 120, Width: 1920, Height: 1080, SupportsStreaming: true},
+		Thumb:           []byte("thumb"),
+		VideoCover:      []byte("cover"),
+		Caption:         "Film\n\nspecs",
+		CaptionEntities: entities,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	groupReqs := []telegram.UploadRequest{
+		{
+			ChannelID:       ch.ID,
+			FileName:        "01.mp3",
+			MIME:            "audio/mpeg",
+			Size:            3,
+			Reader:          strings.NewReader("mp1"),
+			Kind:            telegram.KindAudio,
+			Audio:           &telegram.AudioAttributes{DurationSeconds: 200, Title: "Track 1", Performer: "Artist"},
+			Thumb:           []byte("art1"),
+			Caption:         "Track 1\n\n3m20s",
+			CaptionEntities: []telegram.MessageEntity{{Type: telegram.EntityBlockquote, Offset: 9, Length: 5, Collapsed: true}},
+		},
+		{
+			ChannelID: ch.ID,
+			FileName:  "02.mp3",
+			MIME:      "audio/mpeg",
+			Size:      3,
+			Reader:    strings.NewReader("mp2"),
+			Kind:      telegram.KindAudio,
+			Audio:     &telegram.AudioAttributes{DurationSeconds: 180, Title: "Track 2", Performer: "Artist"},
+			Thumb:     []byte("art2"),
+		},
+	}
+	grpRes, err := c1.UploadMediaGroup(ctx, groupReqs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(grpRes) != 2 || grpRes[0].GroupedID == 0 || grpRes[0].GroupedID != grpRes[1].GroupedID {
+		t.Fatalf("audio group results = %+v", grpRes)
+	}
+
+	c2 := NewPersistent(path)
+	vid, err := c2.GetMessage(ctx, ch.ID, upVid.MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(vid.VideoCover) != "cover" || len(vid.CaptionEntities) != 2 || !vid.CaptionEntities[1].Collapsed {
+		t.Fatalf("video cover/entities lost: cover=%q entities=%+v", vid.VideoCover, vid.CaptionEntities)
+	}
+
+	t1, err := c2.GetMessage(ctx, ch.ID, grpRes[0].MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1.Kind != telegram.KindAudio || t1.Audio == nil || t1.Audio.Title != "Track 1" || t1.Audio.Performer != "Artist" || t1.Audio.DurationSeconds != 200 {
+		t.Fatalf("audio track 1 = kind %q audio %+v", t1.Kind, t1.Audio)
+	}
+	if len(t1.CaptionEntities) != 1 || t1.CaptionEntities[0].Type != telegram.EntityBlockquote || !t1.CaptionEntities[0].Collapsed {
+		t.Fatalf("audio track 1 entities = %+v", t1.CaptionEntities)
+	}
+	t2, err := c2.GetMessage(ctx, ch.ID, grpRes[1].MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t2.Caption != "" || len(t2.CaptionEntities) != 0 {
+		t.Fatalf("sibling track 2 must keep empty caption/entities: %q %+v", t2.Caption, t2.CaptionEntities)
+	}
+}

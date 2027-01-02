@@ -6,13 +6,16 @@ toolchain go1.27.3
 
 require (
 	filippo.io/age v1.4.0
+	github.com/abema/go-mp4 v1.8.0
 	github.com/go-faster/errors v0.8.0
 	github.com/google/uuid v1.6.0
 	github.com/gotd/td v0.180.0
+	github.com/gravity-zero/mkvgo v0.79.3
 	github.com/hanwen/go-fuse/v2 v2.12.1
 	github.com/mozillazg/go-pinyin v0.21.0
 	github.com/mozillazg/go-unidecode v0.2.0
 	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/simonhull/audiometa v0.10.0
 	github.com/spf13/cobra v1.10.2
 	github.com/wailsapp/wails/v3 v3.0.0
 	golang.org/x/net v0.65.0

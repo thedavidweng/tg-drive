@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted. Implements issue #26 on top of the album inventory of ADR 0013 and
-the typed-request model of ADR 0016. Crash-window and lock-scope policy
-refined by ADR 0027. Inventory publication moved into the publisher by
-ADR 0029.
+Partially superseded by ADR 0063 (auto-presentation and audio-only media
+groups) and ADR 0064 (multipart media groups and logical bundles). Originally
+implemented issue #26 on top of the album inventory of ADR 0013 and the
+typed-request model of ADR 0016; crash-window and lock-scope policy refined
+by ADR 0027; inventory publication moved into the publisher by ADR 0029.
 
 ## Context
 

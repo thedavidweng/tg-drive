@@ -122,10 +122,13 @@ const (
 	// are stored untouched (it is still a document) but native clients render
 	// it as a playable, streamable video card.
 	KindVideo = "video"
+	// KindAudio requests a document carrying an audio attribute block
+	// (duration, title, performer) so Telegram clients render a native player.
+	KindAudio = "audio"
 )
 
 // VideoAttributes is the video attribute block of a video-kind upload or
-// message. Callers supply the values; td never probes media files itself.
+// message.
 type VideoAttributes struct {
 	// DurationSeconds is the video length in seconds.
 	DurationSeconds float64
@@ -134,6 +137,32 @@ type VideoAttributes struct {
 	Height int
 	// SupportsStreaming marks the video as streamable in native clients.
 	SupportsStreaming bool
+}
+
+// AudioAttributes is the audio attribute block of an audio-kind upload or
+// message.
+type AudioAttributes struct {
+	DurationSeconds int
+	Title           string
+	Performer       string
+}
+
+// EntityType identifies a Telegram message text entity.
+type EntityType string
+
+const (
+	EntityBold       EntityType = "bold"
+	EntityItalic     EntityType = "italic"
+	EntityCode       EntityType = "code"
+	EntityBlockquote EntityType = "blockquote"
+)
+
+// MessageEntity styles a UTF-16 slice of a caption or text message.
+type MessageEntity struct {
+	Type      EntityType `json:"type"`
+	Offset    int        `json:"offset"`
+	Length    int        `json:"length"`
+	Collapsed bool       `json:"collapsed,omitempty"`
 }
 
 // ForwardOrigin is the forward-header snapshot of a message: where its bytes
@@ -182,33 +211,46 @@ type Message struct {
 	// Video carries the video attribute block of a video-kind document;
 	// nil means the message has none.
 	Video *VideoAttributes
+	// Audio carries the audio attribute block of an audio-kind document;
+	// nil means the message has none.
+	Audio *AudioAttributes
 	// Thumb holds JPEG thumbnail bytes attached at upload time; nil means
 	// the message has none. History reads cannot recover thumbnail bytes,
 	// so only uploads and the fake adapter populate this.
 	Thumb []byte
+	// VideoCover holds poster/cover bytes attached to a single video post.
+	VideoCover []byte
+	// CaptionEntities styles UTF-16 ranges of Caption (e.g. collapsed blockquote).
+	CaptionEntities []MessageEntity
 }
 
 // UploadRequest is a media upload request.
 type UploadRequest struct {
-	ChannelID   int64
-	Caption     string
-	FileName    string
-	MIME        string
-	Size        int64
-	ContentHash string
-	Reader      io.Reader
+	ChannelID       int64
+	Caption         string
+	CaptionEntities []MessageEntity
+	FileName        string
+	MIME            string
+	Size            int64
+	ContentHash     string
+	Reader          io.Reader
 	// Kind selects how native clients present the upload: KindNone or
 	// KindDocument sends a plain file card (the historical behavior),
 	// KindPhoto a native photo message, KindVideo a document with video
-	// attributes.
+	// attributes, KindAudio a document with audio attributes.
 	Kind string
 	// Video carries the attribute block for KindVideo uploads. Adapters send
 	// a (possibly zero-valued) video attribute block whenever Kind is
 	// KindVideo, filling it from this field when present.
 	Video *VideoAttributes
+	// Audio carries the attribute block for KindAudio uploads.
+	Audio *AudioAttributes
 	// Thumb is an optional JPEG thumbnail body attached to document sends so
 	// previews appear immediately, before Telegram generates its own.
 	Thumb []byte
+	// VideoCover is an optional JPEG cover image attached as InputPhoto
+	// VideoCover on single KindVideo posts.
+	VideoCover []byte
 	// Path is the local file path, used by resumable big-file uploads.
 	Path string
 	// Threads is the number of parallel upload goroutines. <=1 uses defaults.
