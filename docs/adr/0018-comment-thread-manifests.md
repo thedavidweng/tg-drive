@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted. Extends ADR 0013 (album caption conventions) and ADR 0014
-(reconciliation precedence). Supersedes the in-channel reply carrier for new
-writes; legacy records stay parseable forever.
+Partially superseded by ADR 0064 (sidecars-in-comments, `td-multipart:v1`,
+`td-snapshot:v1`, and 3-layer zero-DB recovery). Extended ADR 0013 (album
+caption conventions) and ADR 0014 (reconciliation precedence), and superseded
+the in-channel reply carrier for new writes; legacy records stay parseable
+forever.
 
 ## Context
 

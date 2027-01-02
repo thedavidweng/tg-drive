@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted and implemented.
+Superseded by ADR 0063 (retains the rule against emitting remote paths and
+`#td_*` tags in modern captions; replaces bare-filename captions with
+two-zone collapsed-blockquote captions).
 
 ## Context
 

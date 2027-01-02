@@ -1,6 +1,6 @@
 # CLI contract
 
-Binary: `td`
+Binary: `td` (companion `tdl` extension binary: `tdl-tg-drive`, ADR 0065)
 
 ## Global flags
 
@@ -41,6 +41,13 @@ bindings at the same root return `ERR_USAGE` (exit 2) before writes. `init` stil
 binds and scans its own positional local root. With neither selector nor
 `TD_CHANNEL`, the first bound drive remains the default.
 
+Named remotes defined under `[remotes.<name>]` in `config.toml` can also be
+addressed inline as `remote:path` (for example `media:/movies`, ADR 0065).
+Remote names are 2–64 ASCII characters (`^[A-Za-z][A-Za-z0-9_-]{1,63}$`) so they
+never collide with single-letter Windows drive paths. Combining a `remote:path`
+argument with an explicit `--channel` or `--root` returns `ERR_FLAG_CONFLICT`
+(exit 2). An unknown remote returns `ERR_CHANNEL_NOT_FOUND` (exit 4).
+
 ## Commands
 
 ```text
@@ -68,58 +75,104 @@ td doctor
   td doctor path-codec
 td scan [remote-root]
   [--full] [--strict] [--repair] [--include-deleted] [--events]
+  # cold-start init --bind-channel and td scan load L0 td-snapshot:v1 plus
+  # incremental delta when available; --full always bypasses L0 and rebuilds
+  # from L1 discussion comments and L2 heuristic adoption (ADR 0064)
   # --events streams NDJSON scan.stage / scan.item events, then the final
   # scan line (see the JSON contract)
 td ls [remote-path]
 td dedupe [remote-path]
-  [--delete --confirm]
+  [--delete --confirm] [--verify-remote]
   # read-only by default; --delete retains the first path in each duplicate
   # group and retires the remaining Telegram messages
+  # index-verified by default; --verify-remote opts into streaming remote
+  # BLAKE3 verification before deletion (ADR 0065)
 td tree [remote-path]
   [--depth <n>]
-td watch <local-directory> <remote-directory> --confirm
-  [--delete] [--once] [--interval <duration>]
-  # one-way regular-file content sync; default interval 2s
-  # requires hash.enabled=true; rejects symlinks, special files and local
-  # names that change under remote canonical path normalization
-  # --delete retires only checkpointed paths absent locally
-  # otherwise local removals retain remote content; empty dirs are ignored
-  # remote content conflicts stop the watch; restart is explicit
+td sync <src> <dst> | td sync [--route <name> | --all]
+  [--delete] [--transfers <n>] [--checksum | --size-only]
+  [--profile <raw|books|music|video|photos>]
+  [--include <glob>] [--exclude <glob>] [--exclude-from <file>]
+  [--no-default-ignore] [--strict-symlinks]
+  [--dry-run] [--confirm] [--max-delete <n>] [--allow-empty-source]
+  [--watch] [--interval <duration>] [--settle <duration>] [--events]
+  # incremental one-way mirror (local->remote or remote->local) backed by
+  # sync_state; size+mtime default with lazy local BLAKE3 on mtime drift;
+  # never downloads remote bytes for comparison (ADR 0065)
+  # --confirm is required iff update > 0 or delete > 0
+  # --max-delete and empty-source protection enforce ERR_SAFETY_LIMIT (exit 10)
+  # --watch polls every --interval (default 30s) with --settle (default 2s)
+td copy <src> <dst>
+  [--transfers <n>] [--checksum | --size-only]
+  [--profile <raw|books|music|video|photos>]
+  [--include <glob>] [--exclude <glob>] [--exclude-from <file>]
+  [--no-default-ignore] [--strict-symlinks]
+  [--dry-run] [--confirm] [--events]
+  # auto-recursive, non-deleting incremental copy sharing the sync engine
+  # (td cp and td get remain preserved for compatibility)
+td check <src> <dst>
+  [--download] [--checksum | --size-only]
+  [--profile <raw|books|music|video|photos>]
+  [--include <glob>] [--exclude <glob>] [--exclude-from <file>]
+  [--no-default-ignore] [--strict-symlinks]
+  # offline index-first parity check; --download opts into streaming remote
+  # byte verification; mismatches exit 5 with ERR_CHECK_MISMATCH (ADR 0065)
+td probe <local...>
+  [--profile <raw|books|music|video|photos>]
+  # offline pure-Go media probing, bundle/multipart planning, caption preview,
+  # and non-blocking hints (e.g. faststart: false) (ADR 0063)
+td catalog update
+  # builds/updates the pinned private t.me/c/<ch>/<msg> collapsed-blockquote
+  # directory TOC inside the channel, paging into linked sub-index posts when
+  # >4096 UTF-16 units (ADR 0065)
+td catalog publish --telegraph --confirm
+  # opt-in disposable Telegraph Instant View catalog page (never authoritative)
 td completion [bash|zsh|fish|powershell]
 td cp <local> [local...] <remote-path>
   [--replace] [--skip-existing] [--auto-rename] [--no-hash]
   [-r|--recursive] [--continue-on-error] [--include-empty-dirs]
   [--upload-threads <n>] [--upload-part-size-kb <n>]
+  [--profile <raw|books|music|video|photos>]
   [--confirm] [--dry-run] [--events]
-  # typed uploads (single-file and multi-file; rejected with --recursive)
-  [--as <photo|video|document>]        # presentation kind (default document)
+  # explicit presentation overrides (auto-probing runs across single cp,
+  # multi-file cp, cp -r, copy, and sync per ADR 0063)
+  [--as <photo|video|document>]        # presentation kind override
   [--duration <seconds>]               # video length (--as video)
   [--width <px>] [--height <px>]       # video dimensions (--as video)
   [--streaming]                        # streaming hint (--as video)
-  [--thumb <file.jpg>]                 # JPEG thumbnail (document/video kinds)
+  [--thumb <file.jpg>]                 # JPEG thumbnail override
 ```
 
 Two argument forms:
 
-- `td cp <local> <remote-path>` — single file, one message per upload; the
-  caption contains only the caller's human text and display name. The remote
-  parent path and `#td_*` path tags are not rendered into new captions. The
-  machine record is a `td-manifest:v1` comment on the message's discussion
-  thread (ADR 0018)
+- `td cp <local> <remote-path>` — single file, one message per upload (or a
+  streaming multipart Media Group with a `td-multipart:v1` discussion comment
+  when the file exceeds the active MTProto upload limit, ADR 0064). Modern
+  captions use a two-zone UTF-16 budget with a native collapsed blockquote
+  (`tg.MessageEntityBlockquote{Collapsed: true}`): visible header plus
+  collapsed probed specs, sidecar summary, and manual `cat` restore hint for
+  multipart uploads. The remote parent path and `#td_*` path tags are never
+  rendered into new captions (ADR 0063). The machine record is a
+  `td-manifest:v1` or `td-multipart:v1` comment on the message's discussion
+  thread (ADR 0018, ADR 0064).
 - `td cp <local...> <remote-dir>` — two or more sources publish as native
-  Telegram media groups (albums): one human-only caption on the first
+  Telegram media groups (albums): one human-only two-zone caption on the first
   member, empty sibling captions, one `td-album:v1` inventory comment on
-  the first member's discussion thread per group (ADR 0018). The caption
-  contains no generated parent path or `#td_*` path tags. Sets larger than
-  10 members split into consecutive groups of up to 10.
+  the first member's discussion thread per group (ADR 0018, ADR 0063). Audio
+  tracks in the same folder group into audio-only media groups of up to 10.
+  Sets larger than 10 members split into consecutive groups of up to 10.
   `<remote-dir>` is `/`, a path ending in `/`, or an existing remote
   directory. `--replace` is not supported in this form (`ERR_USAGE`);
   `--skip-existing` and `--auto-rename` apply per file, and a lone survivor
   after skips publishes as an ordinary single message with its own
   inventory comment.
 
-`--recursive` uploads each source directory's direct children as one album
-(split at 10); nested directories recurse.
+`--recursive` uploads each source directory's direct children with automatic
+pure-Go media probing, audio/media grouping (split at 10), transparent
+streaming multipart slicing for oversized files, and under media profiles
+(`video`, `books`, `music`) sidecars uploaded into the primary asset's
+discussion thread (`media_carrier='discussion'`, falling back to same-topic
+channel messages on forum roots, ADR 0064); nested directories recurse.
 
 Every `td cp` and `td get` form runs as a Transfer (ADR 0033): the Transfer
 is recorded in the index, visible to `td transfers` in any process while it
@@ -132,12 +185,36 @@ per stage the Transfer enters and one `transfer.progress` event per
 confirmed upload part, then the final `cp` line. Ctrl-C cancels the command's Transfers: they end
 `cancelled`.
 
-`--as photo` sends a native photo message: Telegram recompresses the bytes,
-downloads fetch the largest representation, and strict size/hash verification
-does not apply to them. `--as video` keeps the bytes untouched. In multi-file
-form the presentation flags apply uniformly to every member. See
-`docs/integration-notes.md` for the full semantics of the three content
-forms.
+Auto-presentation inspects container and tag headers in pure Go (zero `ffmpeg`,
+zero CGO) and never alters source bytes (ADR 0063):
+- Video (`.mp4`, `.mkv`, `.mov`, `.m4v`, `.webm`): attaches
+  `DocumentAttributeVideo` and sibling `poster.jpg`/`cover.jpg` `Thumb` (plus
+  optional `VideoCover` on single videos); sets `supports_streaming=true` only
+  for faststart MP4/M4V (`moov` before `mdat`) and degrades corrupt headers
+  cleanly to plain `document`.
+- Audio (`.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`): attaches
+  `DocumentAttributeAudio` and embedded/sibling artwork `Thumb`.
+- Books & comics (`.epub`, `.cbz`, `.pdf`, `.mobi`): extracts cover from
+  `.epub`/`.cbz` or sibling `cover.jpg` as `Thumb` on a lossless `document`.
+- Photos (`.jpg`, `.jpeg`, `.png`, `.webp`, `.heic`, RAW `.arw`/`.dng`/`.raf`/`.cr3`):
+  default to lossless `document` + `<= 320px` JPEG `Thumb`. Opt-in `--as photo`
+  (or `photos` profile with `lossless=false`) sends a native Telegram photo
+  (server-recompressed), automatically degrading to lossless `document` +
+  `Thumb` if the file exceeds 10 MB, `width + height > 10000`, aspect ratio
+  exceeds `20:1`, or the format is RAW/unsupported.
+
+## Sync filters and filesystem handling
+
+`td sync`, `td copy`, and `td check` share one filter engine (ADR 0065):
+- Flags: `--include <glob>`, `--exclude <glob>`, `--exclude-from <file>`,
+  directory-scoped `.tgignore` files, and `--no-default-ignore`.
+- Built-in default ignores exclude `.DS_Store`, `._*`, `Icon\r`, `Thumbs.db`,
+  `desktop.ini`, `.Spotlight-V100`, `.Trashes`, `#recycle`, `@eaDir`, `*.part`,
+  `*.crdownload`, and `.tgignore`.
+- Symlinks and special files are skipped cleanly (recorded in `ignored`) unless
+  `--strict-symlinks` is set (which fails with `ERR_PATH_INVALID`).
+- macOS NFD filenames are automatically normalized to NFC; zero-byte regular
+  files are synced cleanly.
 
 ```text
 td get <remote-path> <local-dest>
@@ -254,7 +331,10 @@ It never prints credentials, phone numbers, or file contents, and does not
 change stdout.
 
 `--confirm` is required for `td rm`, `td mv`, `td cp --replace`, `td adopt`,
-`td import saved` (unless `--dry-run`), and `td repair --delete-orphaned`.
+`td import saved` (unless `--dry-run`), `td repair --delete-orphaned`,
+`td dedupe --delete`, `td catalog publish --telegraph`, and `td sync` /
+`td copy` when the planned diff mutates or deletes existing content
+(`update > 0 || delete > 0`).
 
 SIGINT (Ctrl-C) and SIGTERM cancel the running command. It stops at the
 next item or transfer part, releases its operation locks, ends its
@@ -322,6 +402,8 @@ ERR_SCAN_FAILED
 ERR_TELEGRAM_RATE_LIMITED
 ERR_TELEGRAM_RPC
 ERR_CONFIRMATION_REQUIRED
+ERR_SAFETY_LIMIT
+ERR_CHECK_MISMATCH
 ERR_DB
 ERR_OPERATION_LOCKED
 ERR_SESSION_LOCKED
@@ -341,8 +423,8 @@ ERR_UNKNOWN
 | 2 | Usage/input error | `ERR_USAGE`, `ERR_FLAG_CONFLICT`, `ERR_PATH_INVALID`, `ERR_PATH_EXISTS`, `ERR_PATH_IS_DIRECTORY`, `ERR_PATH_ANCESTOR_IS_FILE`, `ERR_PATH_CONFLICT`, `ERR_LOCAL_PATH_EXISTS`, `ERR_LOCAL_NOT_FOUND`, `ERR_REMOTE_NOT_FOUND`, `ERR_TRANSFER_NOT_FOUND`, `ERR_CROSS_CHANNEL_MOVE`, `ERR_DIRECTORY_MOVE_UNSUPPORTED`, `ERR_DIRECTORY_DELETE_UNSUPPORTED`, `ERR_EMPTY_DIRS_UNSUPPORTED`, `ERR_SLUG_COLLISION` |
 | 3 | Auth/config error | `ERR_AUTH_REQUIRED`, `ERR_AUTH_FAILED`, `ERR_CONFIG_MISSING`, `ERR_CONFIG_INVALID` |
 | 4 | Telegram/platform error | `ERR_CHANNEL_NOT_FOUND`, `ERR_CHANNEL_PERMISSION`, `ERR_FILE_TOO_LARGE`, `ERR_MESSAGE_NOT_EDITABLE`, `ERR_TELEGRAM_RATE_LIMITED`, `ERR_TELEGRAM_RPC` |
-| 5 | DB/index/repair error | `ERR_DB`, `ERR_SCAN_FAILED`, `ERR_MANIFEST_INVALID`, `ERR_ALBUM_INVENTORY_INVALID`, `ERR_SCAN_INCOMPLETE`, `ERR_OPERATION_LOCKED`, `ERR_SESSION_LOCKED`, `ERR_ORPHANED_UPLOAD`, `ERR_REPAIR_REQUIRED`, `ERR_CAPTION_TOO_LONG` |
-| 10 | Confirmation/safety error | `ERR_CONFIRMATION_REQUIRED` |
+| 5 | DB/index/repair error | `ERR_DB`, `ERR_SCAN_FAILED`, `ERR_MANIFEST_INVALID`, `ERR_ALBUM_INVENTORY_INVALID`, `ERR_SCAN_INCOMPLETE`, `ERR_CHECK_MISMATCH`, `ERR_OPERATION_LOCKED`, `ERR_SESSION_LOCKED`, `ERR_ORPHANED_UPLOAD`, `ERR_REPAIR_REQUIRED`, `ERR_CAPTION_TOO_LONG` |
+| 10 | Confirmation/safety error | `ERR_CONFIRMATION_REQUIRED`, `ERR_SAFETY_LIMIT` |
 | 130 | Cancelled by SIGINT or SIGTERM | `ERR_CANCELLED` |
 
 ### Existing forum topics
@@ -379,9 +461,10 @@ escalation occurs. Other systems return ERR_USAGE. Mount/driver errors fail
 explicitly. SIGINT/SIGTERM cancels reads and requests normal unmount.
 
 Both adapters pin account/peer/topic/logical-root identity at startup and refuse
-rebinding. Changing the active selector cannot retarget them. Only seekable
-Telegram representations are supported. There is no writable mount or WebDAV
-mutation support.
+rebinding. Changing the active selector cannot retarget them. Both transparently
+support O(log N) cross-part byte-range reads over multipart files with 0 RPCs
+on `Open` (ADR 0064). Only seekable Telegram representations are supported. There
+is no writable mount or WebDAV mutation support.
 
 ## Client-encrypted archives
 

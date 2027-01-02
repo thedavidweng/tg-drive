@@ -1,6 +1,8 @@
 # 0027: One upload pipeline
 
-Status: Accepted. Refines the crash-window statement of ADR 0017.
+Status: Partially superseded by ADR 0063 (auto-presentation) and ADR 0064
+(multipart upload units and sidecar bundle staging). Refined the crash-window
+statement of ADR 0017.
 
 Context: The sequence "stage pending row, upload, record message id,
 publish, roll back on failure" was written three times: single-file cp, the

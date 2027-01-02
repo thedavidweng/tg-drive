@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Partially superseded by ADR 0065 (`td dedupe` defaults to index-verified
+cleanup with opt-in `--verify-remote` instead of mandatory remote downloads).
 
 ## Context
 

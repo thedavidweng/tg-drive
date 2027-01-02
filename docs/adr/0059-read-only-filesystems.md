@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Partially superseded by ADR 0064 (cross-part O(log N) range seek over
+multipart files) and ADR 0065 (`td sync --watch` replaces `td watch` as the
+explicit content-write workflow).
 
 ## Context
 
