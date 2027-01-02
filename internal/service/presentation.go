@@ -33,15 +33,18 @@ type Presentation struct {
 // the usage code so scripts get exit code 2.
 func (p Presentation) Validate() error {
 	switch p.Kind {
-	case telegram.KindNone, telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo:
+	case telegram.KindNone, telegram.KindDocument, telegram.KindPhoto, telegram.KindVideo, telegram.KindAudio:
 	default:
 		return apperr.New(apperr.ErrUsage,
-			fmt.Sprintf("unknown media kind %q (want document, photo, or video)", p.Kind))
+			fmt.Sprintf("unknown media kind %q (want document, photo, video, or audio)", p.Kind))
 	}
 	if p.DurationSeconds < 0 || p.Width < 0 || p.Height < 0 {
 		return apperr.New(apperr.ErrUsage, "presentation attributes must not be negative")
 	}
-	if p.Kind != telegram.KindVideo && (p.DurationSeconds > 0 || p.Width > 0 || p.Height > 0 || p.SupportsStreaming) {
+	if p.Kind != telegram.KindVideo && (p.Width > 0 || p.Height > 0 || p.SupportsStreaming) {
+		return apperr.New(apperr.ErrUsage, "video attributes require media kind video")
+	}
+	if p.Kind != telegram.KindVideo && p.Kind != telegram.KindAudio && p.DurationSeconds > 0 {
 		return apperr.New(apperr.ErrUsage, "video attributes require media kind video")
 	}
 	if p.Kind == telegram.KindPhoto && p.ThumbPath != "" {

@@ -475,7 +475,18 @@ func TestE2ETypedFlagUsage(t *testing.T) {
 	runE2EExpectError(t, bin, cfgPath, dbPath, statePath, 2, "ERR_USAGE",
 		"cp", local, "/v.mp4", "--as", "photo", "--thumb", "poster.jpg")
 	runE2EExpectError(t, bin, cfgPath, dbPath, statePath, 2, "ERR_USAGE",
-		"cp", "--recursive", local, "/media", "--as", "video")
+		"cp", local, "/v.mp4", "--profile", "invalid")
+
+	// Presentation flags now apply cleanly to --recursive directory uploads (ADR 0063).
+	recDir := filepath.Join(dir, "rec-media")
+	if err := os.MkdirAll(recDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e2eLocalFile(t, recDir, "clip.mp4", "x")
+	recUp := runE2EJSON(t, bin, cfgPath, dbPath, statePath, "cp", "--recursive", recDir, "/media", "--as", "video")
+	if uploaded, _ := recUp["uploaded"].(float64); uploaded != 1 {
+		t.Fatalf("recursive typed cp = %v, want uploaded=1", recUp)
+	}
 
 	// A valid photo upload still succeeds end to end.
 	up := runE2EJSON(t, bin, cfgPath, dbPath, statePath, "cp", local, "/pics/v.mp4", "--as", "photo")

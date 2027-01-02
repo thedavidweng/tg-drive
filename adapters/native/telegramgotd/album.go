@@ -63,6 +63,9 @@ func (c *Client) UploadMediaGroup(ctx context.Context, reqs []tgtelegram.UploadR
 				// sendMultiMedia carries captions on the wrapper, not the
 				// media; sibling messages stay empty per ADR 0013.
 				single.Message = req.Caption
+				if ents := toTGEntities(req.CaptionEntities); len(ents) > 0 {
+					single.SetEntities(ents)
+				}
 			}
 			media = append(media, single)
 		}
@@ -110,11 +113,26 @@ func buildAlbumInputMedia(uploaded, thumb tg.InputFileClass, req tgtelegram.Uplo
 		}
 		attributes = append(attributes, attr)
 	}
+	if req.Kind == tgtelegram.KindAudio {
+		attr := &tg.DocumentAttributeAudio{}
+		if req.Audio != nil {
+			attr.Duration = req.Audio.DurationSeconds
+			if req.Audio.Title != "" {
+				attr.SetTitle(req.Audio.Title)
+			}
+			if req.Audio.Performer != "" {
+				attr.SetPerformer(req.Audio.Performer)
+			}
+		}
+		attributes = append(attributes, attr)
+	}
 	doc := &tg.InputMediaUploadedDocument{
 		File:       uploaded,
-		Thumb:      thumb,
 		MimeType:   req.MIME,
 		Attributes: attributes,
+	}
+	if thumb != nil {
+		doc.SetThumb(thumb)
 	}
 	return doc
 }

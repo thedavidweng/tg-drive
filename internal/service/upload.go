@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/thedavidweng/tg-drive/adapters/native/localfs"
+	"github.com/thedavidweng/tg-drive/adapters/native/mediaprobe"
 	"github.com/thedavidweng/tg-drive/adapters/native/sqlitestore"
 	apperr "github.com/thedavidweng/tg-drive/core/errors"
 	"github.com/thedavidweng/tg-drive/core/fsmodel"
@@ -204,14 +205,20 @@ type UploadOptions struct {
 	// the file's own message for a single upload, on the first member of
 	// an album. Empty renders the caption block alone.
 	Caption string
+	// Profile selects media presentation behavior (raw, books, music, video, photos).
+	Profile string
+	// LosslessPhoto controls whether the photos profile defaults to lossless
+	// document delivery (nil or true) or native photo delivery (false).
+	LosslessPhoto *bool
 }
 
-// Validate rejects an unconfirmed replace. The upload use cases apply it
-// first; front ends may call it before opening anything so the gate fails
-// fast.
+// Validate rejects an unconfirmed replace or invalid profile.
 func (o UploadOptions) Validate(policy ConflictPolicy) error {
 	if policy == ConflictReplace && !o.ConfirmReplace {
 		return apperr.New(apperr.ErrConfirmationRequired, "replacing an existing remote file requires --confirm")
+	}
+	if _, err := mediaprobe.ParseProfile(o.Profile); err != nil {
+		return err
 	}
 	return nil
 }

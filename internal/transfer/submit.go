@@ -37,6 +37,7 @@ type uploadOptions struct {
 	PartSizeKB        int                    `json:"part_size_kb,omitempty"`
 	ConfirmReplace    bool                   `json:"confirm_replace,omitempty"`
 	Caption           string                 `json:"caption,omitempty"`
+	Profile           string                 `json:"profile,omitempty"`
 	// Sources are an album upload's local files; a single-file upload keeps
 	// its one source in the Transfer's Source.
 	Sources []string `json:"sources,omitempty"`
@@ -52,7 +53,7 @@ func marshalUploadOptions(policy service.ConflictPolicy, noHash bool, pres servi
 		Kind: pres.Kind, DurationSeconds: pres.DurationSeconds, Width: pres.Width, Height: pres.Height,
 		SupportsStreaming: pres.SupportsStreaming, ThumbPath: pres.ThumbPath,
 		Threads: opts.Threads, PartSizeKB: opts.PartSizeKB, ConfirmReplace: opts.ConfirmReplace,
-		Caption: opts.Caption,
+		Caption: opts.Caption, Profile: opts.Profile,
 	}
 }
 
@@ -66,7 +67,7 @@ func (o uploadOptions) presentation() service.Presentation {
 
 // upload is the stored upload's call settings.
 func (o uploadOptions) upload() service.UploadOptions {
-	return service.UploadOptions{Threads: o.Threads, PartSizeKB: o.PartSizeKB, ConfirmReplace: o.ConfirmReplace, Caption: o.Caption}
+	return service.UploadOptions{Threads: o.Threads, PartSizeKB: o.PartSizeKB, ConfirmReplace: o.ConfirmReplace, Caption: o.Caption, Profile: o.Profile}
 }
 
 // parseOptions reads a Transfer's stored options JSON.
@@ -107,11 +108,11 @@ func (m *Manager) albumUploadRunner(sources []string, dest string, policy servic
 	}
 }
 
-func (m *Manager) recursiveUploadRunner(source, dest string, policy service.ConflictPolicy, continueOnError, noHash, includeEmptyDirs bool, callOpts service.UploadOptions) func(context.Context, *tracker) (*service.RecursiveUploadResult, error) {
+func (m *Manager) recursiveUploadRunner(source, dest string, policy service.ConflictPolicy, continueOnError, noHash, includeEmptyDirs bool, pres service.Presentation, callOpts service.UploadOptions) func(context.Context, *tracker) (*service.RecursiveUploadResult, error) {
 	return func(ctx context.Context, tr *tracker) (*service.RecursiveUploadResult, error) {
 		opts := callOpts
 		opts.Observer = tr.observe(opts.Observer)
-		return m.app.UploadRecursive(ctx, source, dest, policy, continueOnError, noHash, includeEmptyDirs, opts)
+		return m.app.UploadRecursiveAs(ctx, source, dest, policy, continueOnError, noHash, includeEmptyDirs, pres, opts)
 	}
 }
 
@@ -197,6 +198,7 @@ type RecursiveUpload struct {
 	ContinueOnError  bool
 	NoHash           bool
 	IncludeEmptyDirs bool
+	Presentation     service.Presentation
 	// Options are the upload call's own settings. Its Observer still sees
 	// every report of the call.
 	Options service.UploadOptions
@@ -208,14 +210,14 @@ type RecursiveUpload struct {
 // each item reported.
 func (m *Manager) SubmitRecursiveUpload(ctx context.Context, req RecursiveUpload) (*Handle[*service.RecursiveUploadResult], error) {
 	ctx, channel := m.pinChannel(ctx)
-	stored := marshalUploadOptions(req.Policy, req.NoHash, service.Presentation{}, req.Options)
+	stored := marshalUploadOptions(req.Policy, req.NoHash, req.Presentation, req.Options)
 	stored.ContinueOnError = req.ContinueOnError
 	stored.IncludeEmptyDirs = req.IncludeEmptyDirs
 	options, _ := json.Marshal(stored)
 	t := Transfer{
 		Kind: KindRecursiveUpload, Channel: channel, Source: absPath(req.Source), Dest: req.Dest,
 	}
-	return submit(ctx, m, t, string(options), m.recursiveUploadRunner(req.Source, req.Dest, req.Policy, req.ContinueOnError, req.NoHash, req.IncludeEmptyDirs, req.Options))
+	return submit(ctx, m, t, string(options), m.recursiveUploadRunner(req.Source, req.Dest, req.Policy, req.ContinueOnError, req.NoHash, req.IncludeEmptyDirs, req.Presentation, req.Options))
 }
 
 // Download asks for one remote file to be downloaded, as

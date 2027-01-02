@@ -169,6 +169,7 @@ Get started:
 	add(commands.NewWebDAVCmd(opts), "files")
 	add(commands.NewMountCmd(opts), "files")
 	add(commands.NewTreeCmd(opts), "files")
+	add(commands.NewProbeCmd(opts), "files")
 	add(commands.NewCpCmd(opts), "files")
 	add(commands.NewGetCmd(opts), "files")
 	add(commands.NewTransfersCmd(opts), "files")
@@ -284,7 +285,7 @@ func (o *runtimeOpts) open(cmd *cobra.Command, offline bool) (*service.App, func
 func isLightweight(cmd *cobra.Command) bool {
 	for c := cmd; c != nil; c = c.Parent() {
 		switch c.Name() {
-		case "version", "completion":
+		case "version", "completion", "probe":
 			return true
 		}
 	}

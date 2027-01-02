@@ -203,7 +203,7 @@ func (m *Manager) retryRun(t *Transfer, options string, obs service.Observer) (f
 		t.BytesTotal, t.ItemsTotal = 0, 0
 		callOpts := o.upload()
 		callOpts.Observer = obs
-		return anyRun(m.recursiveUploadRunner(t.Source, t.Dest, o.Policy, o.ContinueOnError, o.NoHash, o.IncludeEmptyDirs, callOpts)), nil
+		return anyRun(m.recursiveUploadRunner(t.Source, t.Dest, o.Policy, o.ContinueOnError, o.NoHash, o.IncludeEmptyDirs, o.presentation(), callOpts)), nil
 	case KindDownload:
 		o, err := parseOptions[downloadOptions](options)
 		if err != nil {

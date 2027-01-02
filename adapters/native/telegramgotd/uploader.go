@@ -21,6 +21,36 @@ func uploadThumbnail(ctx context.Context, api *tg.Client, thumb []byte) (tg.Inpu
 	return up.Upload(ctx, uploader.NewUpload(thumbFileName, bytes.NewReader(thumb), int64(len(thumb))))
 }
 
+// uploadVideoCover uploads and registers cover image bytes as an InputPhoto
+// suitable for InputMediaUploadedDocument.VideoCover.
+func uploadVideoCover(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, cover []byte) (tg.InputPhotoClass, error) {
+	up := uploader.NewUploader(api)
+	file, err := up.Upload(ctx, uploader.NewUpload("cover.jpg", bytes.NewReader(cover), int64(len(cover))))
+	if err != nil {
+		return nil, err
+	}
+	registered, err := api.MessagesUploadMedia(ctx, &tg.MessagesUploadMediaRequest{
+		Peer:  peer,
+		Media: &tg.InputMediaUploadedPhoto{File: file},
+	})
+	if err != nil {
+		return nil, err
+	}
+	photoMedia, ok := registered.(*tg.MessageMediaPhoto)
+	if !ok {
+		return nil, errors.New("video cover registration returned non-photo media")
+	}
+	photo, ok := photoMedia.Photo.(*tg.Photo)
+	if !ok {
+		return nil, errors.New("video cover registration returned empty photo")
+	}
+	return &tg.InputPhoto{
+		ID:            photo.ID,
+		AccessHash:    photo.AccessHash,
+		FileReference: photo.FileReference,
+	}, nil
+}
+
 // mediaUploader uploads file bytes to Telegram and returns an InputFile.
 type mediaUploader interface {
 	upload(ctx context.Context, api *tg.Client, req tgtelegram.UploadRequest) (tg.InputFileClass, error)

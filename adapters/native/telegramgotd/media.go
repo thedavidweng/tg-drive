@@ -12,8 +12,6 @@ import (
 	"github.com/go-faster/errors"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/downloader"
-	"github.com/gotd/td/telegram/message"
-	"github.com/gotd/td/telegram/message/styling"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/thedavidweng/tg-drive/core/manifest"
@@ -236,25 +234,32 @@ func (c *Client) UploadMedia(ctx context.Context, req tgtelegram.UploadRequest) 
 		// duplicate the media message). Flood-wait pacing and idempotent
 		// connection-level retries live in the rate-limiter middleware; the
 		// duplicate-claim guard during scan remains the reconciliation path.
-		sender := message.NewSender(api)
-		builder := sender.To(peer).CloneBuilder()
-		if topic > 1 {
-			builder = builder.Reply(topic)
-		}
-		var updates tg.UpdatesClass
-		if req.Kind == tgtelegram.KindPhoto {
-			// Native photo message: full preview UX; Telegram recompresses
-			// the bytes server-side.
-			updates, err = builder.Media(ctx,
-				message.UploadedPhoto(uploaded, styling.Plain(req.Caption)))
-		} else {
-			var media message.MediaOption
-			media, buildErr := c.documentMedia(ctx, api, uploaded, req, req.Kind == tgtelegram.KindVideo)
-			if buildErr != nil {
-				return buildErr
+		var thumbFile tg.InputFileClass
+		if req.Kind != tgtelegram.KindPhoto && len(req.Thumb) > 0 {
+			thumbFile, err = uploadThumbnail(ctx, api, req.Thumb)
+			if err != nil {
+				return mapRPCError(err)
 			}
-			updates, err = builder.Media(ctx, media)
 		}
+		var videoCover tg.InputPhotoClass
+		if req.Kind == tgtelegram.KindVideo && len(req.VideoCover) > 0 {
+			videoCover, err = uploadVideoCover(ctx, api, peer, req.VideoCover)
+			if err != nil {
+				return mapRPCError(err)
+			}
+		}
+		media := buildSingleInputMedia(uploaded, thumbFile, videoCover, req)
+		sendReq := &tg.MessagesSendMediaRequest{
+			Peer:     peer,
+			Media:    media,
+			Message:  req.Caption,
+			RandomID: randInt64(),
+			ReplyTo:  topicReply(topic, 0),
+		}
+		if ents := toTGEntities(req.CaptionEntities); len(ents) > 0 {
+			sendReq.SetEntities(ents)
+		}
+		updates, err := api.MessagesSendMedia(ctx, sendReq)
 		if err != nil {
 			return mapRPCError(err)
 		}
@@ -268,32 +273,39 @@ func (c *Client) UploadMedia(ctx context.Context, req tgtelegram.UploadRequest) 
 	return result, err
 }
 
-// documentMedia builds the uploaded-document media option for document and
-// video kinds. Video adds a video attribute block (streaming enabled when
-// requested); both attach the optional upload thumbnail.
-func (c *Client) documentMedia(ctx context.Context, api *tg.Client, uploaded tg.InputFileClass, req tgtelegram.UploadRequest, video bool) (message.MediaOption, error) {
-	doc := message.UploadedDocument(uploaded, styling.Plain(req.Caption)).Filename(req.FileName)
-	if req.MIME != "" {
-		doc = doc.MIME(req.MIME)
+func buildSingleInputMedia(uploaded, thumb tg.InputFileClass, videoCover tg.InputPhotoClass, req tgtelegram.UploadRequest) tg.InputMediaClass {
+	media := buildAlbumInputMedia(uploaded, thumb, req)
+	if doc, ok := media.(*tg.InputMediaUploadedDocument); ok && videoCover != nil {
+		doc.SetVideoCover(videoCover)
 	}
-	if len(req.Thumb) > 0 {
-		thumbFile, err := uploadThumbnail(ctx, api, req.Thumb)
-		if err != nil {
-			return nil, mapRPCError(err)
+	return media
+}
+
+func toTGEntities(entities []tgtelegram.MessageEntity) []tg.MessageEntityClass {
+	if len(entities) == 0 {
+		return nil
+	}
+	out := make([]tg.MessageEntityClass, 0, len(entities))
+	for _, e := range entities {
+		if e.Length <= 0 || e.Offset < 0 {
+			continue
 		}
-		doc = doc.Thumb(thumbFile)
-	}
-	if video {
-		attr := &tg.DocumentAttributeVideo{}
-		if req.Video != nil {
-			attr.Duration = req.Video.DurationSeconds
-			attr.W = req.Video.Width
-			attr.H = req.Video.Height
-			attr.SupportsStreaming = req.Video.SupportsStreaming
+		switch e.Type {
+		case tgtelegram.EntityBold:
+			out = append(out, &tg.MessageEntityBold{Offset: e.Offset, Length: e.Length})
+		case tgtelegram.EntityItalic:
+			out = append(out, &tg.MessageEntityItalic{Offset: e.Offset, Length: e.Length})
+		case tgtelegram.EntityCode:
+			out = append(out, &tg.MessageEntityCode{Offset: e.Offset, Length: e.Length})
+		case tgtelegram.EntityBlockquote:
+			bq := &tg.MessageEntityBlockquote{Offset: e.Offset, Length: e.Length}
+			if e.Collapsed {
+				bq.SetCollapsed(true)
+			}
+			out = append(out, bq)
 		}
-		doc = doc.Attributes(attr)
 	}
-	return doc, nil
+	return out
 }
 
 func extractMessageID(updates tg.UpdatesClass) (int, error) {
